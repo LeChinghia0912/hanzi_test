@@ -51,25 +51,19 @@ class PagesTest extends TestCase
     /** @test */
     public function notebooks_page_loads_successfully()
     {
-        $response = $this->get('/notebooks');
-        $response->assertStatus(200);
-        $response->assertSee('Sổ Tay Từ Vựng');
+        $this->get('/notebooks')->assertRedirect('/login');
     }
 
     /** @test */
     public function flashcards_page_loads_successfully()
     {
-        $response = $this->get('/flashcards');
-        $response->assertStatus(200);
-        $response->assertSee('Ôn Tập Từ Vựng Flashcard');
+        $this->get('/flashcards')->assertRedirect('/login');
     }
 
     /** @test */
     public function practice_page_loads_successfully()
     {
-        $response = $this->get('/practice');
-        $response->assertStatus(200);
-        $response->assertSee('Luyện Tập');
+        $this->get('/practice')->assertRedirect('/login');
     }
 
     /** @test */

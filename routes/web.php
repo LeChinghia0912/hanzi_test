@@ -22,14 +22,30 @@ Route::get('/hsk', [PageController::class, 'hsk'])->name('hsk.index');
 Route::get('/hsk/{level}', [PageController::class, 'hskLevel'])->name('hsk.level');
 
 // Sổ tay từ vựng
-Route::get('/notebooks', [PageController::class, 'notebooks'])->name('notebooks.index');
+Route::get('/notebooks', [PageController::class, 'notebooks'])->middleware('auth')->name('notebooks.index');
 
 // Ôn tập Flashcards 3D
-Route::get('/flashcards', [PageController::class, 'flashcards'])->name('flashcards.index');
+Route::get('/flashcards', [PageController::class, 'flashcards'])->middleware('auth')->name('flashcards.index');
 
 // Luyện tập & Trắc nghiệm
-Route::get('/practice', [PageController::class, 'practice'])->name('practice.index');
+Route::get('/practice', [PageController::class, 'practice'])->middleware('auth')->name('practice.index');
 
 // Xác thực & Tài khoản
-Route::get('/login', [PageController::class, 'login'])->name('login');
-Route::get('/register', [PageController::class, 'register'])->name('register');
+Route::get('/login', [PageController::class, 'login'])->middleware('guest')->name('login');
+Route::get('/register', [PageController::class, 'register'])->middleware('guest')->name('register');
+
+Route::middleware('guest')->group(function () {
+    Route::post('/login', [\App\Http\Controllers\AuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::post('/register', [\App\Http\Controllers\AuthController::class, 'register'])->middleware('throttle:5,1');
+});
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('logout');
+    Route::get('/dashboard', [\App\Http\Controllers\AccountController::class, 'dashboard'])->name('dashboard');
+    Route::get('/profile', [\App\Http\Controllers\AccountController::class, 'dashboard'])->name('profile');
+    Route::get('/account/words', [\App\Http\Controllers\AccountController::class, 'words']);
+    Route::post('/account/words', [\App\Http\Controllers\AccountController::class, 'saveWord']);
+    Route::delete('/account/words', [\App\Http\Controllers\AccountController::class, 'deleteWord']);
+    Route::post('/account/words/import', [\App\Http\Controllers\AccountController::class, 'importWords']);
+    Route::post('/account/progress', [\App\Http\Controllers\AccountController::class, 'progress']);
+    Route::post('/account/results', [\App\Http\Controllers\AccountController::class, 'result']);
+});

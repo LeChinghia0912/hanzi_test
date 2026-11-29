@@ -91,6 +91,8 @@
       </div>
     </div>
 
+    <p id="result-save-status" role="status" style="margin-bottom:12px;"></p>
+    <button type="button" id="btn-save-result" class="btn btn-secondary" style="display:none; margin-bottom:16px;">Thử lưu lại kết quả</button>
     <div style="display: flex; gap: 0.75rem; justify-content: center;">
       <button type="button" class="btn btn-primary" id="btn-retry-quiz">Làm lại bài này</button>
       <a href="{{ url('/flashcards?source=hsk&level=' . $level) }}" class="btn btn-secondary">Chuyển sang Flashcard</a>
@@ -122,6 +124,27 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentIdx = 0;
   let correctCount = 0;
   let answered = false;
+  let answers = [];
+  const newAttemptId = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+  let attemptId = newAttemptId();
+  let savingResult = false;
+  const saveStatus = document.getElementById('result-save-status');
+  const saveResultButton = document.getElementById('btn-save-result');
+  const saveResult = async () => {
+    if (savingResult) return;
+    savingResult = true;
+    retryBtn.disabled = true;
+    saveResultButton.style.display = 'none';
+    saveStatus.textContent = 'Đang lưu kết quả…';
+    try {
+      await window.HoaNguAccount.request('/account/results', 'POST', { attempt_id: attemptId, level: @json($level), answers });
+      saveStatus.textContent = 'Đã lưu kết quả vào tài khoản. Xem lại tại trang Tài khoản & Tiến độ.';
+    } catch (error) {
+      saveStatus.textContent = error.message;
+      saveResultButton.style.display = 'inline-flex';
+    } finally { savingResult = false; retryBtn.disabled = false; }
+  };
+  saveResultButton.addEventListener('click', saveResult);
 
   const quizWrapper = document.getElementById('quiz-wrapper');
   const quizResult = document.getElementById('quiz-result');
@@ -145,6 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('res-correct').textContent = correctCount;
       const pct = Math.round((correctCount / questions.length) * 100);
       document.getElementById('res-accuracy').textContent = `${pct}%`;
+      saveResult();
       return;
     }
 
@@ -178,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (answered) return;
         answered = true;
         const selected = btn.getAttribute('data-val');
+        answers.push({word: q.word, answer: selected});
 
         if (selected === q.correct) {
           correctCount++;
@@ -219,6 +244,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   retryBtn.addEventListener('click', () => {
     questions = makeQuestions();
+    answers = [];
+    attemptId = newAttemptId();
     currentIdx = 0;
     correctCount = 0;
     quizResult.style.display = 'none';

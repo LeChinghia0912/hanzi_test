@@ -32,6 +32,12 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  @php
+    $accountData = ['authenticated' => auth()->check(), 'words' => auth()->check()
+      ? \Illuminate\Support\Facades\DB::table('saved_words')->where('user_id', auth()->id())->orderByDesc('id')->get(['word', 'pinyin', 'definition', 'created_at as savedAt'])
+      : []];
+  @endphp
+  <script type="application/json" id="account-data">@json($accountData)</script>
   <!-- Compiled JS -->
   <script src="{{ asset('js/app.js') }}"></script>
   @stack('scripts')

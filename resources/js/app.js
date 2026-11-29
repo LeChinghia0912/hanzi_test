@@ -1,52 +1,7 @@
 require('./bootstrap');
 require('./dictionary-service');
 
-/**
- * Notebook Storage Helper
- */
-window.HoaNguNotebook = {
-  key: 'hoangu_saved_words',
-
-  getAll() {
-    try {
-      return JSON.parse(localStorage.getItem(this.key) || '[]');
-    } catch {
-      return [];
-    }
-  },
-
-  isSaved(word) {
-    const list = this.getAll();
-    return list.some(item => item.word === word);
-  },
-
-  toggle(word, pinyin = '', definition = '') {
-    let list = this.getAll();
-    const index = list.findIndex(item => item.word === word);
-    if (index > -1) {
-      list.splice(index, 1);
-      localStorage.setItem(this.key, JSON.stringify(list));
-      window.HoaNguUI.showToast(`Đã xóa "${word}" khỏi sổ tay từ vựng`);
-      return false;
-    } else {
-      list.unshift({
-        word,
-        pinyin,
-        definition,
-        savedAt: new Date().toISOString()
-      });
-      localStorage.setItem(this.key, JSON.stringify(list));
-      window.HoaNguUI.showToast(`Đã lưu "${word}" vào sổ tay từ vựng!`, 'success');
-      return true;
-    }
-  },
-
-  remove(word) {
-    let list = this.getAll().filter(item => item.word !== word);
-    localStorage.setItem(this.key, JSON.stringify(list));
-    window.HoaNguUI.showToast(`Đã xóa "${word}"`);
-  }
-};
+require('./account');
 
 /**
  * UI Utilities (Theme, Search, Toasts, Drawers)

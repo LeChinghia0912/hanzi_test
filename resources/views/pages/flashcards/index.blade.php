@@ -155,6 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentIndex = 0;
   let goodCount = 0;
   let hardCount = 0;
+  let currentLevel = 0;
+  let savingCard = false;
 
   // DOM Elements
   const setupScreen = document.getElementById('flashcard-setup');
@@ -190,7 +192,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const sourceParam = urlParams.get('source');
   const wordParam = urlParams.get('word');
 
-  const startWithDeck = (deck) => {
+  const startWithDeck = (deck, level = 0) => {
+    currentLevel = level;
     if (!deck || deck.length === 0) {
       alert('Bộ từ này hiện chưa có dữ liệu. Hãy thêm từ vào sổ tay trước!');
       return;
@@ -239,17 +242,22 @@ document.addEventListener('DOMContentLoaded', () => {
   flashcardEl.addEventListener('click', flipCard);
   btnFlip.addEventListener('click', flipCard);
 
-  btnGood.addEventListener('click', () => {
-    goodCount++;
-    currentIndex++;
-    renderCurrentCard();
-  });
-
-  btnHard.addEventListener('click', () => {
-    hardCount++;
-    currentIndex++;
-    renderCurrentCard();
-  });
+  const rateCard = async remembered => {
+    if (savingCard || currentIndex >= currentDeck.length || studyScreen.style.display !== 'block') return;
+    savingCard = true;
+    btnGood.disabled = btnHard.disabled = btnExit.disabled = true;
+    try {
+      await window.HoaNguAccount.request('/account/progress', 'POST', {
+        word: currentDeck[currentIndex].word, level: currentLevel, remembered,
+      });
+      if (remembered) goodCount++; else hardCount++;
+      currentIndex++;
+      renderCurrentCard();
+    } catch (error) { window.HoaNguUI.showToast(error.message, 'error'); }
+    finally { savingCard = false; btnGood.disabled = btnHard.disabled = btnExit.disabled = false; }
+  };
+  btnGood.addEventListener('click', () => rateCard(true));
+  btnHard.addEventListener('click', () => rateCard(false));
 
   btnExit.addEventListener('click', () => {
     if (confirm('Bạn có chắc muốn thoát buổi học?')) {
@@ -259,7 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   btnRestart.addEventListener('click', () => {
-    startWithDeck(currentDeck);
+    startWithDeck(currentDeck, currentLevel);
   });
 
   btnBackSetup.addEventListener('click', () => {
@@ -273,7 +281,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
       startWithDeck(list);
     } else {
-      startWithDeck(builtInDecks[selectedSource] || builtInDecks.hsk1);
+      startWithDeck(builtInDecks[selectedSource] || [], Number(selectedSource.replace('hsk', '')));
     }
   });
 
@@ -288,7 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const key = 'hsk' + urlParams.get('level');
     const choice = [...document.querySelectorAll('input[name="deck_source"]')].find(input => input.value === key);
     if (choice) choice.checked = true;
-    if (builtInDecks[key]) startWithDeck(builtInDecks[key]);
+    if (builtInDecks[key]) startWithDeck(builtInDecks[key], Number(urlParams.get('level')));
   }
 
   // Keyboard Shortcuts

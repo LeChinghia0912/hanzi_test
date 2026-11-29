@@ -124,9 +124,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     updateState();
 
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       if (window.HoaNguNotebook) {
-        window.HoaNguNotebook.toggle(word, pinyin, meaning);
+        await window.HoaNguNotebook.toggle(word, pinyin, meaning);
         updateState();
       }
     });

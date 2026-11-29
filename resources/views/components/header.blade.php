@@ -23,8 +23,13 @@
     </ul></nav>
     <div class="header-actions">
       <div class="locale-settings"><span class="vietnam-flag" title="Tiếng Việt" aria-label="Ngôn ngữ Tiếng Việt">★</span><span class="settings-divider"></span><button type="button" class="settings-button" data-toggle-theme aria-label="Chuyển chế độ sáng tối" title="Chuyển chế độ sáng tối"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m10 1 4 0 1 4 3-1 3 3-2 3 4 1v4l-4 1 2 3-3 3-3-2-1 4h-4l-1-4-3 2-3-3 2-3-4-1v-4l4-1-2-3 3-3 3 1z" transform="translate(1 0) scale(.9)"/><circle cx="12" cy="12" r="3.3" fill="var(--bg-surface-subtle)"/></svg></button></div>
-      <a href="{{ url('/login') }}" class="header-login">Đăng nhập</a>
-      <a href="{{ url('/register') }}" class="header-register">Đăng ký</a>
+      @auth
+        <a href="{{ url('/dashboard') }}" class="header-login" title="{{ auth()->user()->name }}">Tài khoản</a>
+        <form method="POST" action="{{ url('/logout') }}">@csrf<button type="submit" class="header-register">Đăng xuất</button></form>
+      @else
+        <a href="{{ url('/login') }}" class="header-login">Đăng nhập</a>
+        <a href="{{ url('/register') }}" class="header-register">Đăng ký</a>
+      @endauth
       <button type="button" class="btn btn-ghost btn-icon mobile-menu-btn" id="btn-open-mobile-menu" aria-label="Mở menu">☰</button>
     </div>
   </div></div>
@@ -64,8 +69,13 @@
     </nav>
 
     <div style="margin-top: auto; padding-top: 1.5rem; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 0.75rem;">
-      <a href="{{ url('/login') }}" class="btn btn-secondary" style="width: 100%;">Đăng nhập</a>
-      <a href="{{ url('/register') }}" class="btn btn-primary" style="width: 100%;">Tạo tài khoản mới</a>
+      @auth
+        <a href="{{ url('/dashboard') }}" class="btn btn-primary">Tài khoản & Tiến độ</a>
+        <form method="POST" action="{{ url('/logout') }}">@csrf<button type="submit" class="btn btn-secondary">Đăng xuất</button></form>
+      @else
+        <a href="{{ url('/login') }}" class="btn btn-secondary">Đăng nhập</a>
+        <a href="{{ url('/register') }}" class="btn btn-primary">Tạo tài khoản mới</a>
+      @endauth
     </div>
   </div>
 </div>

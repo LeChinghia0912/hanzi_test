@@ -7,6 +7,7 @@ use Tests\TestCase;
 
 class HskVocabularyTest extends TestCase
 {
+    use \Illuminate\Foundation\Testing\DatabaseTransactions;
     public function test_imported_hsk2_is_available_in_all_learning_views()
     {
         $expected = json_decode(file_get_contents(storage_path('hsk2-tu-vung.json')), true)['words'];
@@ -20,6 +21,7 @@ class HskVocabularyTest extends TestCase
         $this->get('/hsk/2')->assertOk()->assertViewHas('words', $expected)
             ->assertSee('hsk-word-search')->assertSee('/practice?level=2', false);
 
+        $this->actingAs(\App\Models\User::factory()->create());
         $this->get('/flashcards?source=hsk&level=2')->assertOk()
             ->assertViewHas('decks', function ($decks) use ($expected) {
                 return $decks['hsk2'] === array_map(function ($item) {
@@ -31,6 +33,7 @@ class HskVocabularyTest extends TestCase
 
     public function test_invalid_practice_level_is_rejected()
     {
+        $this->actingAs(\App\Models\User::factory()->create());
         $this->getJson('/practice?level=99')->assertStatus(422);
         $this->get('/hsk/99')->assertNotFound();
     }

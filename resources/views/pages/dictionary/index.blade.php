@@ -118,7 +118,7 @@
             Thao tác nhanh
           </h4>
           <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            <button type="button" class="btn btn-outline" style="width: 100%; justify-content: flex-start;" id="btn-save-notebook" data-word="{{ $data['word'] }}">
+            <button type="button" class="btn btn-outline" style="width: 100%; justify-content: flex-start;" id="btn-save-notebook" data-word="{{ $data['word'] }}" data-pinyin="{{ $data['results'][0]['pinyin'] ?? '' }}" data-definition="{{ implode('; ', array_column($data['results'][0]['meanings'] ?? [], 'definition')) }}">
               <span id="save-icon">⭐</span>
               <span id="save-text">Lưu vào sổ tay</span>
             </button>
@@ -367,7 +367,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const tabPanes = document.querySelectorAll('.tab-pane');
 
   tabButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const targetId = btn.getAttribute('data-tab');
       tabButtons.forEach(b => b.classList.remove('active'));
       tabPanes.forEach(p => p.style.display = 'none');
@@ -401,8 +401,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     updateSaveBtnState();
 
-    saveBtn.addEventListener('click', () => {
-      window.HoaNguNotebook.toggle(currentWord);
+    saveBtn.addEventListener('click', async () => {
+      await window.HoaNguNotebook.toggle(currentWord, saveBtn.dataset.pinyin, saveBtn.dataset.definition);
       updateSaveBtnState();
     });
   }

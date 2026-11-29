@@ -39,5 +39,5 @@ Route::prefix('v1')->group(function () {
     Route::get('/tts', [DictionaryController::class, 'tts']);
 
     // Import từ vựng từ Memrise / nguồn ngoài
-    Route::post('/import-words', [DictionaryController::class, 'importBatch']);
+    Route::post('/import-words', [DictionaryController::class, 'importBatch'])->middleware(['auth:sanctum', 'can:import-dictionary']);
 });

@@ -79,8 +79,12 @@ class PageController extends Controller
     /**
      * Đăng nhập
      */
-    public function login()
+    public function login(Request $request)
     {
+        $returnTo = $request->query('return_to');
+        if (is_string($returnTo) && preg_match('#^/(dictionary|hsk)(/[^?]*)?(\?.*)?$#u', $returnTo) && !preg_match('/[\\\\\x00-\x1F]/', $returnTo)) {
+            $request->session()->put('url.intended', $returnTo);
+        }
         return view('pages.auth.login');
     }
 

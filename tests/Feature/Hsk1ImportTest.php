@@ -26,6 +26,7 @@ class Hsk1ImportTest extends TestCase
             $this->assertEmpty(array_diff($item['parts_of_speech'], $stored[$item['word']]->partsOfSpeech->pluck('name')->all()));
         }
         $this->get('/hsk/1')->assertOk()->assertViewHas('words', $expected)->assertSee('hsk-type-filter');
+        $this->actingAs(\App\Models\User::factory()->create());
         $this->get('/practice?level=1')->assertOk()->assertViewHas('words', $expected);
         $this->get('/flashcards?source=hsk&level=1')->assertOk()->assertViewHas('decks', function ($decks) {
             return count($decks['hsk1']) === 300 && count($decks['hsk2']) === 200;

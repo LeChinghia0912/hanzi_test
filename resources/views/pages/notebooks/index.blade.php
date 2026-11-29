@@ -28,6 +28,10 @@
 </div>
 
 <div class="container" style="padding: 2.5rem 1.25rem 4rem;">
+  <div id="legacy-notebook" class="card" style="display:none; padding:16px; margin-bottom:20px;">
+    <p>Trình duyệt này có sổ tay từ phiên bản cũ. Bạn có thể nhập các từ đó vào tài khoản hiện tại.</p>
+    <button type="button" id="btn-import-legacy" class="btn btn-secondary">Nhập sổ tay cũ vào tài khoản</button>
+  </div>
   <!-- Filter & Search Inside Notebook -->
   <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
     <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; max-width: 380px;">
@@ -100,7 +104,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    grid.innerHTML = filtered.map(item => `
+    const escape = value => String(value || '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+    grid.innerHTML = filtered.map(raw => { const item = {word: escape(raw.word), pinyin: escape(raw.pinyin), definition: escape(raw.definition)}; return `
       <div class="card card-hover" style="padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;">
         <div>
           <div style="display: flex; align-items: flex-start; justify-content: space-between;">
@@ -125,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
 
         <div style="margin-top: 1.25rem; pt: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
-          <a href="/dictionary?word=${encodeURIComponent(item.word)}" style="font-size: 0.85rem; font-weight: 600;">
+          <a href="/dictionary?word=${encodeURIComponent(raw.word)}" style="font-size: 0.85rem; font-weight: 600;">
             Tra chi tiết →
           </a>
           <button type="button" class="btn btn-ghost btn-sm text-danger btn-remove-word" data-word="${item.word}" style="color: var(--color-danger); font-size: 0.8rem;">
@@ -133,14 +138,14 @@ document.addEventListener('DOMContentLoaded', () => {
           </button>
         </div>
       </div>
-    `).join('');
+    `; }).join('');
 
     // Attach remove handlers
     grid.querySelectorAll('.btn-remove-word').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const word = btn.getAttribute('data-word');
         if (confirm(`Bạn có chắc chắn muốn xóa "${word}" khỏi sổ tay?`)) {
-          window.HoaNguNotebook.remove(word);
+          await window.HoaNguNotebook.remove(word);
           renderWords(searchInput.value);
         }
       });
@@ -148,6 +153,26 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   renderWords();
+  let legacyWords = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem('hoangu_saved_words') || '[]');
+    if (Array.isArray(stored)) legacyWords = stored;
+  } catch (_) { /* Local storage may be unavailable. */ }
+  const legacyBox = document.getElementById('legacy-notebook');
+  const importButton = document.getElementById('btn-import-legacy');
+  if (legacyWords.length) legacyBox.style.display = 'block';
+  importButton.addEventListener('click', async () => {
+    if (!confirm('Nhập sổ tay trên trình duyệt này vào tài khoản đang đăng nhập?')) return;
+    importButton.disabled = true;
+    try {
+      window.HoaNguNotebook.items = await window.HoaNguAccount.request('/account/words/import', 'POST', {words: legacyWords});
+      legacyBox.style.display = 'none';
+      try { localStorage.removeItem('hoangu_saved_words'); } catch (_) {}
+      renderWords(searchInput.value);
+      window.HoaNguUI.showToast('Đã nhập sổ tay cũ vào tài khoản.', 'success');
+    } catch (error) { window.HoaNguUI.showToast(error.message, 'error'); }
+    finally { importButton.disabled = false; }
+  });
 
   if (searchInput) {
     searchInput.addEventListener('input', () => renderWords(searchInput.value));
