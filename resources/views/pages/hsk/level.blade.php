@@ -86,6 +86,8 @@
       </div>
     @endforeach
   </div>
+  <p id="hsk-no-results" class="state-box" hidden>Không tìm thấy từ vựng phù hợp.</p>
+  <nav id="hsk-pagination" aria-label="Phân trang từ vựng" style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.5rem; margin-top:2rem;"></nav>
 </div>
 @endsection
 
@@ -95,19 +97,72 @@ document.addEventListener('DOMContentLoaded', () => {
   const normalize = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const searchInput = document.getElementById('hsk-word-search');
   const typeFilter = document.getElementById('hsk-type-filter');
+  const cards = Array.from(document.querySelectorAll('.hsk-word-card'));
+  const pagination = document.getElementById('hsk-pagination');
+  const pageSize = 24;
+  let currentPage = 1;
+  let filteredCards = cards;
+
+  const renderPage = () => {
+    const total = filteredCards.length;
+    const pageCount = Math.ceil(total / pageSize);
+    currentPage = Math.max(1, Math.min(currentPage, pageCount));
+    const start = (currentPage - 1) * pageSize;
+    cards.forEach(card => { card.style.display = 'none'; });
+    filteredCards.slice(start, start + pageSize).forEach(card => { card.style.display = 'flex'; });
+    document.getElementById('hsk-search-count').textContent = total
+      ? `Hiển thị ${start + 1}–${Math.min(start + pageSize, total)} / ${total} từ vựng`
+      : '0 từ vựng';
+    document.getElementById('hsk-no-results').hidden = total > 0 || cards.length === 0;
+    pagination.replaceChildren();
+    if (pageCount <= 1) return;
+
+    const addButton = (label, page, disabled = false) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `btn btn-sm ${page === currentPage && typeof label === 'number' ? 'btn-primary' : 'btn-secondary'}`;
+      button.textContent = label;
+      button.disabled = disabled;
+      if (typeof label === 'number') {
+        button.setAttribute('aria-label', `Trang ${page}`);
+        if (page === currentPage) button.setAttribute('aria-current', 'page');
+      }
+      button.addEventListener('click', () => {
+        currentPage = page;
+        renderPage();
+        pagination.querySelector('[aria-current="page"]').focus({ preventScroll: true });
+        document.getElementById('hsk-search-count').scrollIntoView({ block: 'start' });
+      });
+      pagination.appendChild(button);
+    };
+    addButton('← Trước', currentPage - 1, currentPage === 1);
+    let previousPage = 0;
+    for (let page = 1; page <= pageCount; page++) {
+      if (page !== 1 && page !== pageCount && Math.abs(page - currentPage) > 2) continue;
+      if (previousPage && page - previousPage > 1) {
+        const ellipsis = document.createElement('span');
+        ellipsis.textContent = '…';
+        ellipsis.style.alignSelf = 'center';
+        pagination.appendChild(ellipsis);
+      }
+      addButton(page, page);
+      previousPage = page;
+    }
+    addButton('Sau →', currentPage + 1, currentPage === pageCount);
+  };
+
   const filterWords = () => {
     const query = normalize(searchInput.value.trim());
     const type = typeFilter ? typeFilter.value : '';
-    let count = 0;
-    document.querySelectorAll('.hsk-word-card').forEach(card => {
-      const matches = normalize(card.dataset.search).includes(query) && (!type || JSON.parse(card.dataset.types).includes(type));
-      card.style.display = matches ? 'flex' : 'none';
-      if (matches) count++;
-    });
-    document.getElementById('hsk-search-count').textContent = `${count} từ vựng`;
+    filteredCards = cards.filter(card =>
+      normalize(card.dataset.search).includes(query) && (!type || JSON.parse(card.dataset.types).includes(type))
+    );
+    currentPage = 1;
+    renderPage();
   };
   searchInput.addEventListener('input', filterWords);
   if (typeFilter) typeFilter.addEventListener('change', filterWords);
+  filterWords();
   document.querySelectorAll('.btn-save-quick').forEach(btn => {
     const word = btn.getAttribute('data-word');
     const pinyin = btn.getAttribute('data-pinyin');
