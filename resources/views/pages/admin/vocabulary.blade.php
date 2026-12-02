@@ -1,0 +1,46 @@
+@extends('layouts.app')
+@section('title', 'Nhập từ vựng Excel — Quản trị HoaNgữ')
+@push('styles')
+<meta name="robots" content="noindex,nofollow">
+<link rel="stylesheet" href="{{ asset('css/admin-vocabulary.css') }}">
+@endpush
+@section('content')
+<div class="container vocabulary-admin">
+  <div class="admin-heading"><div><span class="admin-eyebrow">QUẢN TRỊ NỘI DUNG</span><h1>Nhập từ vựng từ Excel</h1><p>Đưa bộ từ của bạn vào từ điển và các bài học HSK.</p></div><a class="btn btn-secondary" href="{{ url('/hsk') }}">Xem kho HSK</a></div>
+  @if(session('status'))<div class="admin-notice" role="status">{{ session('status') }}</div>@endif
+  @if($errors->any())<div class="admin-notice admin-error" role="alert"><strong>Chưa thể tiếp tục</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+  <div class="admin-upload-grid">
+    <section class="admin-panel" aria-labelledby="upload-title">
+      <h2 id="upload-title">Tải lên bộ từ vựng</h2><p class="admin-secondary">Chọn file, kiểm tra bản xem trước rồi mới lưu vào hệ thống.</p>
+      <form method="POST" action="{{ route('admin.vocabulary.preview') }}" enctype="multipart/form-data" data-import-form>
+        @csrf
+        <label class="admin-file" for="excel-file"><strong>Chọn file Excel (.xlsx)</strong><span>Tối đa 5 MB · 5.000 dòng từ vựng</span><input id="excel-file" type="file" name="file" accept=".xlsx" required aria-describedby="file-help"></label>
+        <p id="file-help" class="admin-secondary">Chỉ các sheet có đủ cột từ vựng, Pinyin và nghĩa được nhận diện.</p>
+        <div class="admin-fields"><div><label for="collection-title">Tên bộ từ vựng</label><input id="collection-title" name="title" maxlength="200" value="{{ old('title', $import->title ?? 'Ôn tập HSK 3') }}" required></div><div><label for="hsk-level">Cấp độ</label><select id="hsk-level" name="level">@foreach(range(1, 6) as $level)<option value="{{ $level }}" {{ (int) old('level', $import->level ?? 3) === $level ? 'selected' : '' }}>HSK {{ $level }}</option>@endforeach</select></div></div>
+        <button type="submit" class="btn btn-primary" data-busy-label="Đang đọc Excel…">Phân tích và xem trước</button>
+      </form>
+    </section>
+    <aside class="admin-panel admin-guide"><h2>Dữ liệu sẽ được lấy</h2><dl><dt>TỪ VỰNG / CHỮ HÁN</dt><dd>Chữ Hán trong từ điển</dd><dt>PINYIN / PHIÊN ÂM</dt><dd>Phiên âm có dấu</dd><dt>ĐÁP ÁN CHÍNH XÁC / NGHĨA</dt><dd>Nghĩa tiếng Việt</dd></dl><div class="admin-guide-note">Bỏ qua STT, NHẬP ĐÁP ÁN, KẾT QUẢ đúng/sai và các cột phụ.</div><p>Từ đã có: giữ Pinyin hiện tại, bổ sung nghĩa mới. Bộ học dùng Pinyin và nghĩa từ file. Nhập lại cùng tên bộ và cấp độ sẽ cập nhật bộ đó.</p></aside>
+  </div>
+  @if($import)
+    <section class="admin-panel admin-preview" aria-labelledby="preview-title">
+      <div class="admin-heading"><div><span class="admin-eyebrow">{{ $import->imported_at ? 'ĐÃ LƯU' : 'BẢN XEM TRƯỚC' }} · HSK {{ $import->level }}</span><h2 id="preview-title">{{ $import->title }}</h2><p class="admin-secondary">{{ $import->filename }}</p></div>@if($import->imported_at)<a href="{{ url('/hsk/'.$import->level) }}" class="btn btn-primary">Mở bộ học HSK {{ $import->level }}</a>@endif</div>
+      @php($payload = $import->payload)
+      <div class="admin-stats"><div><strong>{{ $payload['total_rows'] }}</strong><span>Dòng dữ liệu</span></div><div><strong>{{ count($payload['words']) }}</strong><span>Từ sau khi gộp</span></div><div><strong>{{ $import->imported_at ? $import->result['created'] : count($payload['words']) - count($existing) }}</strong><span>{{ $import->imported_at ? 'Từ đã tạo mới' : 'Từ mới dự kiến' }}</span></div><div><strong>{{ count($payload['errors']) }}</strong><span>Dòng cần sửa</span></div></div>
+      @if($import->imported_at)<div class="admin-notice" role="status">Đã xử lý {{ $import->result['total'] }} từ: tạo {{ $import->result['created'] }} từ mới, dùng lại {{ $import->result['existing'] }} từ có sẵn và thêm {{ $import->result['meanings'] }} nghĩa. Dữ liệu đã có trong từ điển, HSK, Flashcards và luyện tập.</div>@else<p class="admin-secondary">Chưa lưu vào kho từ vựng. Bản xem trước có hiệu lực 2 giờ; cấp độ lấy theo lựa chọn của bạn.</p>@endif
+      <p class="admin-secondary">@foreach($payload['sheets'] as $sheet){{ $sheet['name'] }}: {{ $sheet['recognized'] ? $sheet['rows'].' dòng' : 'bỏ qua' }}{{ !$loop->last ? ' · ' : '' }}@endforeach</p>
+      @if($payload['errors'])<div class="admin-notice admin-error" role="alert"><strong>Sửa các dòng sau trong Excel rồi tải lại. Chưa có từ nào được nhập.</strong><ul>@foreach($payload['errors'] as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+      @if($payload['warnings'])<details class="admin-warnings" open><summary>{{ count($payload['warnings']) }} lưu ý khi đọc file</summary><ul>@foreach($payload['warnings'] as $warning)<li>{{ $warning }}</li>@endforeach</ul></details>@endif
+      <div class="admin-table-tools"><label for="preview-search">Tìm trong bản xem trước</label><input id="preview-search" type="search" placeholder="Nhập chữ Hán, Pinyin hoặc nghĩa…"><span id="preview-count" aria-live="polite"></span></div>
+      <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Danh sách từ vựng xem trước"><table class="admin-table"><thead><tr><th scope="col">Nguồn</th><th scope="col">Chữ Hán</th><th scope="col">Pinyin</th><th scope="col">Nghĩa tiếng Việt</th><th scope="col">Trong từ điển</th></tr></thead><tbody id="preview-rows">@foreach($payload['words'] as $item)<tr><td>{{ $item['location'] }}</td><td class="admin-hanzi" lang="zh">{{ $item['word'] }}</td><td>{{ $item['pinyin'] }}</td><td>{{ implode('; ', $item['meanings']) }}</td><td><span class="admin-tag">{{ in_array($item['word'], $existing, true) ? 'Đã có' : 'Tạo mới' }}</span></td></tr>@endforeach</tbody></table></div>
+      <p id="preview-empty" hidden>Không tìm thấy từ phù hợp.</p>
+      <div class="admin-pagination" id="preview-pagination" hidden><button type="button" class="btn btn-secondary" id="preview-prev">Trang trước</button><span id="preview-page" aria-live="polite"></span><button type="button" class="btn btn-secondary" id="preview-next">Trang sau</button></div>
+      @unless($import->imported_at)
+      <div class="admin-commit"><p>Nhập toàn bộ {{ count($payload['words']) }} từ hợp lệ vào bộ HSK {{ $import->level }}. Bộ này sẽ hiển thị công khai trong phần học HSK.</p><form method="POST" action="{{ route('admin.vocabulary.import', $import->id) }}" data-import-form>@csrf<button class="btn btn-primary" type="submit" data-busy-label="Đang lưu dữ liệu…" {{ $payload['errors'] || !$payload['words'] || $import->expires_at->isPast() ? 'disabled' : '' }}>Nhập {{ count($payload['words']) }} từ vào database</button></form>@if($import->expires_at->isPast())<p class="admin-error-text">Bản xem trước hết hạn. Vui lòng tải lại file.</p>@endif</div>
+      @endunless
+    </section>
+  @endif
+  <section class="admin-panel"><h2>Lịch sử nhập của bạn</h2><p class="admin-secondary">10 lần nhập thành công gần nhất.</p>@forelse($history as $entry)<a class="admin-history" href="{{ route('admin.vocabulary', ['preview' => $entry->id]) }}"><span><strong>{{ $entry->title }}</strong><span>{{ $entry->filename }}</span></span><span>HSK {{ $entry->level }} · {{ $entry->result['total'] }} từ</span></a>@empty<p>Chưa có lần nhập nào. Bắt đầu bằng cách chọn một file Excel ở trên.</p>@endforelse</section>
+</div>
+@endsection
+@push('scripts')<script src="{{ asset('js/admin-vocabulary.js') }}" defer></script>@endpush

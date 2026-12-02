@@ -24,6 +24,7 @@
     <div class="header-actions">
       <div class="locale-settings"><span class="vietnam-flag" title="Tiếng Việt" aria-label="Ngôn ngữ Tiếng Việt">★</span><span class="settings-divider"></span><button type="button" class="settings-button" data-toggle-theme aria-label="Chuyển chế độ sáng tối" title="Chuyển chế độ sáng tối"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m10 1 4 0 1 4 3-1 3 3-2 3 4 1v4l-4 1 2 3-3 3-3-2-1 4h-4l-1-4-3 2-3-3 2-3-4-1v-4l4-1-2-3 3-3 3 1z" transform="translate(1 0) scale(.9)"/><circle cx="12" cy="12" r="3.3" fill="var(--bg-surface-subtle)"/></svg></button></div>
       @auth
+        @can('import-dictionary')<a href="{{ route('admin.vocabulary') }}" class="header-login">Quản trị</a>@endcan
         <a href="{{ url('/dashboard') }}" class="header-login" title="{{ auth()->user()->name }}">Tài khoản</a>
         <form method="POST" action="{{ url('/logout') }}">@csrf<button type="submit" class="header-register">Đăng xuất</button></form>
       @else
@@ -70,6 +71,7 @@
 
     <div style="margin-top: auto; padding-top: 1.5rem; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 0.75rem;">
       @auth
+        @can('import-dictionary')<a href="{{ route('admin.vocabulary') }}" class="btn btn-secondary">Quản trị từ vựng</a>@endcan
         <a href="{{ url('/dashboard') }}" class="btn btn-primary">Tài khoản & Tiến độ</a>
         <form method="POST" action="{{ url('/logout') }}">@csrf<button type="submit" class="btn btn-secondary">Đăng xuất</button></form>
       @else

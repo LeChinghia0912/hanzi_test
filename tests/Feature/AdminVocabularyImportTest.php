@@ -1,0 +1,137 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Models\VocabularyImport;
+use App\Models\Word;
+use App\Services\HskVocabularyService;
+use App\Services\VocabularyExcelReader;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+use ZipArchive;
+
+class AdminVocabularyImportTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private function workbook(array $rows): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'vocab');
+        $zip = new ZipArchive();
+        $zip->open($path, ZipArchive::OVERWRITE);
+        $zip->addFromString('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Từ vựng" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $xml = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+        foreach ($rows as $index => $row) {
+            $xml .= '<row r="'.($index + 1).'">';
+            foreach ($row as $col => $value) {
+                $xml .= '<c r="'.chr(65 + $col).($index + 1).'" t="inlineStr"><is><t>'.htmlspecialchars($value, ENT_XML1, 'UTF-8').'</t></is></c>';
+            }
+            $xml .= '</row>';
+        }
+        $zip->addFromString('xl/worksheets/sheet1.xml', $xml.'</sheetData></worksheet>');
+        $zip->addFromString('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->close();
+        $this->beforeApplicationDestroyed(function () use ($path) { @unlink($path); });
+        return new UploadedFile($path, 'test.xlsx', null, null, true);
+    }
+
+    private function sample(): array
+    {
+        return [['STT', 'TỪ VỰNG', 'PINYIN', 'NHẬP ĐÁP ÁN', 'KẾT QUẢ', 'ĐÁP ÁN CHÍNH XÁC'],
+            ['1', '接', 'jiē', 'đáp án không dùng', 'SAI', 'đón'],
+            ['2', '接', 'jiē', 'bỏ qua', 'ĐÚNG', 'nhận'],
+            ['3', '拍照', 'pāi zhào', '', 'SAI', 'chụp ảnh'],
+            ['4', '拍照', 'pāi zhào', '', 'ĐÚNG', 'chụp ảnh']];
+    }
+
+    private function admin(): User
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['is_admin' => true])->save();
+        $this->actingAs($user);
+        return $user;
+    }
+
+    private function preview(array $rows = null): VocabularyImport
+    {
+        $this->post(route('admin.vocabulary.preview'), ['file' => $this->workbook($rows ?? $this->sample()),
+            'title' => 'Bộ kiểm thử Excel', 'level' => 3])->assertSessionHasNoErrors()->assertRedirect();
+        return VocabularyImport::where('user_id', auth()->id())->latest()->firstOrFail();
+    }
+
+    public function test_admin_only_on_all_endpoints()
+    {
+        $this->get('/admin')->assertRedirect('/login');
+        $this->get('/admin/vocabulary')->assertRedirect('/login');
+        $this->post('/admin/vocabulary/preview')->assertRedirect('/login');
+        $this->post('/admin/vocabulary/test/import')->assertRedirect('/login');
+        $this->actingAs(User::factory()->create());
+        $this->get('/admin/vocabulary')->assertForbidden();
+        $this->post('/admin/vocabulary/preview')->assertForbidden();
+        $this->post('/admin/vocabulary/test/import')->assertForbidden();
+    }
+
+    public function test_preview_merge_import_repeat_and_learning_integration()
+    {
+        $this->admin();
+        $before = Word::count();
+        $import = $this->preview();
+        $this->assertSame($before, Word::count());
+        $this->assertCount(2, $import->payload['words']);
+        $this->assertSame(['đón', 'nhận'], $import->payload['words'][0]['meanings']);
+        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()->assertSee('Nhập 2 từ vào database')->assertDontSee('đáp án không dùng');
+        $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors()->assertRedirect();
+        $word = Word::where('simplified', '接')->firstOrFail();
+        $this->assertTrue($word->meanings()->where('definition_vi', 'nhận')->exists());
+        $counts = [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count()];
+        $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors();
+        $again = $this->preview();
+        $this->post(route('admin.vocabulary.import', $again->id))->assertSessionHasNoErrors();
+        $this->assertSame($counts, [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count()]);
+        $this->assertContains('接', array_column(app(HskVocabularyService::class)->words(3), 'word'));
+        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()->assertSee('Đã xử lý 2 từ');
+    }
+
+    public function test_invalid_rows_block_entire_import_and_expired_preview_cannot_commit()
+    {
+        $this->admin();
+        $rows = $this->sample(); $rows[] = ['5', '学习', '', '', '', 'học'];
+        $before = Word::count(); $import = $this->preview($rows);
+        $this->assertCount(1, $import->payload['errors']);
+        $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasErrors('import');
+        $this->assertSame($before, Word::count());
+        $import->update(['payload' => app(VocabularyExcelReader::class)->read($this->workbook($this->sample())->getPathname()), 'expires_at' => now()->subMinute()]);
+        $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasErrors('import');
+    }
+
+    public function test_preview_is_scoped_to_its_owner()
+    {
+        $this->admin(); $import = $this->preview(); $this->admin();
+        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertNotFound();
+        $this->post(route('admin.vocabulary.import', $import->id))->assertNotFound();
+    }
+
+    public function test_existing_dictionary_data_is_preserved()
+    {
+        $this->admin();
+        $word = Word::firstOrCreate(['simplified' => '接']);
+        $word->update(['pinyin' => 'existing pinyin', 'hsk_level' => 1, 'is_verified' => true]);
+        $import = $this->preview();
+        $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors();
+        $this->assertSame('existing pinyin', $word->fresh()->pinyin);
+        $this->assertSame(1, $word->fresh()->hsk_level);
+        $this->assertTrue($word->fresh()->is_verified);
+    }
+
+    public function test_upload_validation_and_unrecognized_workbook()
+    {
+        $this->admin();
+        $this->post(route('admin.vocabulary.preview'), ['level' => 9])->assertSessionHasErrors(['file', 'title', 'level']);
+        $this->post(route('admin.vocabulary.preview'), ['file' => $this->workbook([['NHẬP ĐÁP ÁN', 'KẾT QUẢ'], ['abc', 'ĐÚNG']]), 'title' => 'Test', 'level' => 3])->assertSessionHasErrors('file');
+    }
+}

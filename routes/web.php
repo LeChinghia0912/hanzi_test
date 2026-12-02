@@ -3,6 +3,14 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\DictionaryController;
 use App\Http\Controllers\PageController;
+use App\Http\Controllers\AdminVocabularyController;
+
+Route::middleware(['auth', 'can:import-dictionary'])->prefix('admin')->group(function () {
+    Route::redirect('/', '/admin/vocabulary');
+    Route::get('/vocabulary', [AdminVocabularyController::class, 'index'])->name('admin.vocabulary');
+    Route::post('/vocabulary/preview', [AdminVocabularyController::class, 'preview'])->middleware('throttle:10,1')->name('admin.vocabulary.preview');
+    Route::post('/vocabulary/{id}/import', [AdminVocabularyController::class, 'store'])->middleware('throttle:10,1')->name('admin.vocabulary.import');
+});
 
 /*
 |--------------------------------------------------------------------------
