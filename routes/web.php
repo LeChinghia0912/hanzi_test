@@ -14,7 +14,7 @@ Route::middleware(['auth', 'can:import-dictionary'])->prefix('admin')->group(fun
 
 /*
 |--------------------------------------------------------------------------
-| Web Routes — HoaNgữ EdTech Chinese Learning Platform
+| Web Routes —  EdTech Chinese Learning Platform
 |--------------------------------------------------------------------------
 */
 

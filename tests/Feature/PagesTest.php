@@ -11,7 +11,7 @@ class PagesTest extends TestCase
     {
         $response = $this->get('/');
         $response->assertStatus(200);
-        $response->assertSee('HoaNgữ');
+        $response->assertSee('');
         $response->assertSee('Từ điển Trung - Việt');
     }
 
@@ -79,6 +79,6 @@ class PagesTest extends TestCase
     {
         $response = $this->get('/register');
         $response->assertStatus(200);
-        $response->assertSee('Tạo tài khoản HoaNgữ');
+        $response->assertSee('Tạo tài khoản ');
     }
 }

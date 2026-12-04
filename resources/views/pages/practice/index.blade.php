@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Luyện Tập Trắc Nghiệm Tiếng Trung — HoaNgữ')
+@section('title', 'Luyện Tập Trắc Nghiệm Tiếng Trung — ')
 @section('meta_description', 'Làm bài tập trắc nghiệm nghĩa từ, nhận diện phiên âm chữ Hán với phản hồi kết quả trực tiếp.')
 
 @section('content')
@@ -17,17 +17,22 @@
 </div>
 
 <div class="container" style="padding: 2.5rem 1.25rem 4rem;">
-  <form method="GET" action="{{ url('/practice') }}" style="max-width:650px; margin:0 auto 24px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+  <form method="GET" action="{{ url('/practice') }}" class="practice-deck-picker">
     <label for="practice-level">Bộ từ vựng</label>
-    <select name="level" id="practice-level" style="background:var(--bg-input); color:var(--text-primary); padding:8px; border:1px solid var(--border-default); border-radius:8px;">
+    <select name="level" id="practice-level" aria-describedby="practice-deck-help">
       @foreach(range(1,6) as $option)
         <option value="{{ $option }}" {{ $level === $option ? 'selected' : '' }}>HSK {{ $option }}</option>
       @endforeach
     </select>
-    <button class="btn btn-primary btn-sm" type="submit">Chọn bộ từ</button>
-    <a href="{{ url('/hsk/' . $level) }}">Xem {{ count($words) }} từ</a>
-    <p class="text-secondary">Mỗi lượt tối đa 20 câu, chọn ngẫu nhiên từ bộ HSK {{ $level }}.</p>
+    <a class="practice-deck-link" href="{{ url('/hsk/' . $level) }}">Xem {{ count($words) }} từ →</a>
+    <p id="practice-deck-help" class="text-secondary">Mỗi lượt tối đa 20 từ chưa luyện. Hoàn thành lượt để lưu tiến độ và học tiếp.</p>
   </form>
+  <section class="card" style="max-width:650px; margin:0 auto 1.25rem; padding:1.25rem;" aria-label="Tiến độ luyện từ vựng">
+    <strong>Tiến độ HSK {{ $level }}</strong>
+    <p id="practice-coverage" class="text-secondary" aria-live="polite"></p>
+    <progress id="practice-coverage-bar" value="0" max="1" style="width:100%; accent-color:var(--color-primary);" aria-label="Số từ đã luyện"></progress>
+    <p id="practice-round-label" class="text-secondary"></p>
+  </section>
   <!-- QUIZ CONTAINER -->
   <div id="quiz-wrapper" class="card" style="max-width: 650px; margin: 0 auto; padding: clamp(1.25rem, 3vw, 2.5rem);">
     <!-- Quiz Header with Progress -->
@@ -48,7 +53,7 @@
         你好
       </div>
       <div style="display: flex; justify-content: center;">
-        <button type="button" class="btn btn-ghost btn-sm btn-audio" id="quiz-audio-btn" data-word="你好" data-lang="zh">
+        <button type="button" class="btn btn-ghost btn-sm btn-audio btn-audio-label" id="quiz-audio-btn" data-word="你好" data-lang="zh">
           🔊 Nghe phát âm
         </button>
       </div>
@@ -60,7 +65,7 @@
     </div>
 
     <!-- Feedback Banner -->
-    <div id="quiz-feedback" style="display: none; padding: 1rem; border-radius: var(--radius-md); margin-bottom: 1.5rem; text-align: center; font-weight: 600;"></div>
+    <div id="quiz-feedback" role="status" style="display: none; padding: 1rem; border-radius: var(--radius-md); margin-bottom: 1.5rem; text-align: center; font-weight: 600;"></div>
 
     <!-- Controls -->
     <div style="display: flex; justify-content: flex-end;">
@@ -93,8 +98,12 @@
 
     <p id="result-save-status" role="status" style="margin-bottom:12px;"></p>
     <button type="button" id="btn-save-result" class="btn btn-secondary" style="display:none; margin-bottom:16px;">Thử lưu lại kết quả</button>
+    <p id="practice-next-summary" class="text-secondary" style="margin-bottom:1rem;"></p>
+    <div id="practice-mistakes" style="text-align:left; margin-bottom:1.25rem;"></div>
     <div class="result-actions">
-      <button type="button" class="btn btn-primary" id="btn-retry-quiz">Làm lại bài này</button>
+      <button type="button" class="btn btn-primary" id="btn-continue-quiz">Học tiếp từ chưa luyện →</button>
+      <button type="button" class="btn btn-secondary" id="btn-review-mistakes" style="display:none;">Ôn các câu sai</button>
+      <button type="button" class="btn btn-secondary" id="btn-retry-quiz">Làm lại bài này</button>
       <a href="{{ url('/flashcards?source=hsk&level=' . $level) }}" class="btn btn-secondary">Chuyển sang Flashcard</a>
     </div>
   </div>
@@ -104,7 +113,25 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  const vocabulary = @json($words);
+  const levelSelect = document.getElementById('practice-level');
+  levelSelect.addEventListener('change', () => levelSelect.form.requestSubmit());
+  const vocabulary = @json($words).filter(item => item.word && typeof item.meaning === 'string' && item.meaning.trim());
+  const practiced = new Set(@json($practicedWords));
+  const remainingWords = () => vocabulary.filter(item => !practiced.has(item.word));
+  let wrongQuestions = [];
+  let resultSaved = false;
+  const updateCoverage = () => {
+    const remaining = remainingWords().length;
+    const done = vocabulary.length - remaining;
+    document.getElementById('practice-coverage').textContent = `Đã luyện ${done} / ${vocabulary.length} từ · Còn ${remaining} từ chưa luyện`;
+    const bar = document.getElementById('practice-coverage-bar');
+    bar.max = Math.max(1, vocabulary.length);
+    bar.value = done;
+    document.getElementById('practice-next-summary').textContent = remaining
+      ? `Lượt tiếp theo: ${Math.min(20, remaining)} từ chưa luyện trong HSK {{ $level }}.`
+      : 'Bạn đã luyện hết từ trong cấp độ này! Bạn có thể ôn câu sai, luyện ngẫu nhiên hoặc chọn cấp HSK khác.';
+    continueBtn.textContent = remaining ? 'Học tiếp từ chưa luyện →' : 'Luyện lượt ngẫu nhiên';
+  };
   const shuffle = list => {
     const result = [...list];
     for (let i = result.length - 1; i > 0; i--) {
@@ -113,13 +140,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     return result;
   };
-  const makeQuestions = () => shuffle(vocabulary).slice(0, 20).map(item => ({
+  const makeQuestions = (pool = vocabulary) => shuffle(pool).slice(0, 20).map(item => ({
     word: item.word,
     pinyin: item.pinyin,
     correct: item.meaning,
     options: [item.meaning, ...shuffle([...new Set(vocabulary.map(other => other.meaning))].filter(meaning => meaning !== item.meaning)).slice(0, 3)]
   }));
-  let questions = makeQuestions();
+  let questions = makeQuestions(remainingWords().length ? remainingWords() : vocabulary);
 
   let currentIdx = 0;
   let correctCount = 0;
@@ -133,16 +160,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const saveResult = async () => {
     if (savingResult) return;
     savingResult = true;
-    retryBtn.disabled = true;
+    setRoundButtonsDisabled(true);
     saveResultButton.style.display = 'none';
     saveStatus.textContent = 'Đang lưu kết quả…';
     try {
       await window.HoaNguAccount.request('/account/results', 'POST', { attempt_id: attemptId, level: @json($level), answers });
+      questions.forEach(q => practiced.add(q.word));
+      resultSaved = true;
+      updateCoverage();
       saveStatus.textContent = 'Đã lưu kết quả vào tài khoản. Xem lại tại trang Tài khoản & Tiến độ.';
     } catch (error) {
-      saveStatus.textContent = error.message;
+      saveStatus.textContent = `${error.message} Hãy thử lưu lại để tiếp tục mà không mất tiến độ.`;
       saveResultButton.style.display = 'inline-flex';
-    } finally { savingResult = false; retryBtn.disabled = false; }
+    } finally { savingResult = false; setRoundButtonsDisabled(!resultSaved); }
   };
   saveResultButton.addEventListener('click', saveResult);
 
@@ -157,6 +187,28 @@ document.addEventListener('DOMContentLoaded', () => {
   const feedbackEl = document.getElementById('quiz-feedback');
   const nextBtn = document.getElementById('btn-next-question');
   const retryBtn = document.getElementById('btn-retry-quiz');
+  const continueBtn = document.getElementById('btn-continue-quiz');
+  const mistakesBtn = document.getElementById('btn-review-mistakes');
+  const setRoundButtonsDisabled = disabled => {
+    [retryBtn, continueBtn, mistakesBtn].forEach(button => { button.disabled = disabled; });
+  };
+  const showMistakes = () => {
+    const container = document.getElementById('practice-mistakes');
+    container.replaceChildren();
+    wrongQuestions = questions.filter((q, index) => answers[index].answer !== q.correct);
+    mistakesBtn.style.display = wrongQuestions.length ? 'inline-flex' : 'none';
+    mistakesBtn.textContent = `Ôn ${wrongQuestions.length} câu sai`;
+    if (!wrongQuestions.length) return;
+    const heading = document.createElement('h3');
+    heading.textContent = 'Các từ cần ôn lại';
+    container.appendChild(heading);
+    wrongQuestions.forEach(q => {
+      const row = document.createElement('p');
+      row.style.cssText = 'padding:.75rem 0; border-bottom:1px solid var(--border-subtle); overflow-wrap:anywhere;';
+      row.textContent = `${q.word} · ${q.pinyin || ''} — ${q.correct}`;
+      container.appendChild(row);
+    });
+  };
 
   const renderQuestion = () => {
     if (currentIdx >= questions.length) {
@@ -168,6 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('res-correct').textContent = correctCount;
       const pct = Math.round((correctCount / questions.length) * 100);
       document.getElementById('res-accuracy').textContent = `${pct}%`;
+      showMistakes();
       saveResult();
       return;
     }
@@ -175,6 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
     answered = false;
     feedbackEl.style.display = 'none';
     nextBtn.style.display = 'none';
+    nextBtn.textContent = currentIdx === questions.length - 1 ? 'Xem kết quả →' : 'Câu tiếp theo →';
 
     const q = questions[currentIdx];
     qNum.textContent = `Câu hỏi ${currentIdx + 1} / ${questions.length}`;
@@ -238,12 +292,18 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   nextBtn.addEventListener('click', () => {
+    if (!answered || currentIdx >= questions.length) return;
     currentIdx++;
     renderQuestion();
   });
 
-  retryBtn.addEventListener('click', () => {
-    questions = makeQuestions();
+  const startRound = (nextQuestions, label) => {
+    if (savingResult || !resultSaved || !nextQuestions.length) return;
+    questions = nextQuestions;
+    resultSaved = false;
+    saveStatus.textContent = '';
+    saveResultButton.style.display = 'none';
+    document.getElementById('practice-round-label').textContent = label;
     answers = [];
     attemptId = newAttemptId();
     currentIdx = 0;
@@ -251,7 +311,15 @@ document.addEventListener('DOMContentLoaded', () => {
     quizResult.style.display = 'none';
     quizWrapper.style.display = 'block';
     renderQuestion();
+  };
+  retryBtn.addEventListener('click', () => startRound(shuffle(questions), 'Ôn lại lượt vừa hoàn thành'));
+  mistakesBtn.addEventListener('click', () => startRound(shuffle(wrongQuestions), 'Ôn các từ trả lời sai'));
+  continueBtn.addEventListener('click', () => {
+    const remaining = remainingWords();
+    startRound(makeQuestions(remaining.length ? remaining : vocabulary), remaining.length ? 'Luyện từ chưa làm' : 'Ôn tập ngẫu nhiên');
   });
+  updateCoverage();
+  document.getElementById('practice-round-label').textContent = remainingWords().length ? 'Luyện từ chưa làm' : 'Ôn tập ngẫu nhiên';
 
   if (new Set(vocabulary.map(item => item.meaning)).size < 4) {
     quizWrapper.textContent = 'Bộ từ chưa đủ dữ liệu để tạo bài trắc nghiệm (cần ít nhất 4 nghĩa khác nhau).';

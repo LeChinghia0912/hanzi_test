@@ -99,6 +99,14 @@ class AccountTest extends TestCase
         $this->postJson('/account/progress', ['word' => '你好', 'level' => 1, 'remembered' => false])->assertOk();
         $this->assertSame(1, DB::table('learning_progress')->where('user_id', $owner->id)->count());
         $this->assertDatabaseHas('learning_progress', ['user_id' => $owner->id, 'word' => '你好', 'remembered' => false]);
+        $this->get('/flashcards')->assertOk()->assertViewHas('flashcardProgress', [
+            ['word' => '你好', 'level' => 1, 'remembered' => false],
+        ]);
+        $this->actingAs($other)->get('/flashcards')->assertOk()->assertViewHas('flashcardProgress', []);
+        $this->actingAs($owner)->postJson('/account/progress', ['word' => '你好', 'level' => 1, 'remembered' => true])->assertOk();
+        $this->get('/flashcards')->assertOk()->assertViewHas('flashcardProgress', [
+            ['word' => '你好', 'level' => 1, 'remembered' => true],
+        ]);
         $this->postJson('/account/progress', ['word' => 'invalid', 'level' => 1, 'remembered' => true])->assertUnprocessable();
         $attempt = ['attempt_id' => (string) Str::uuid(), 'level' => 1, 'answers' => [['word' => '你好', 'answer' => 'Sai']], 'correct' => 99];
         $this->postJson('/account/results', $attempt)->assertOk();
@@ -115,6 +123,59 @@ class AccountTest extends TestCase
         $this->actingAs($user)->postJson('/api/v1/import-words', ['words' => []])->assertForbidden();
         $user->forceFill(['is_admin' => true])->save();
         $this->actingAs($user)->postJson('/api/v1/import-words', ['words' => []])->assertUnprocessable();
+    }
+
+    public function test_dashboard_memory_filters_pagination_and_account_isolation()
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        foreach (range(1, 14) as $index) {
+            DB::table('learning_progress')->insert([
+                'user_id' => $owner->id, 'word' => 'owner-word-'.$index,
+                'level' => 1, 'remembered' => true, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('learning_progress')->insert([
+            ['user_id' => $owner->id, 'word' => 'owner-forgotten', 'level' => 0, 'remembered' => false, 'created_at' => now(), 'updated_at' => now()],
+            ['user_id' => $other->id, 'word' => 'private-other-word', 'level' => 1, 'remembered' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $response = $this->actingAs($owner)->get('/dashboard?user_id='.$other->id.'&memory=remembered&memory_level=1');
+        $response->assertOk()->assertDontSee('private-other-word')->assertDontSee('owner-forgotten');
+        $response->assertViewHas('memoryCounts', ['remembered' => 14, 'forgotten' => 0]);
+        $response->assertViewHas('memoryWords', function ($words) { return $words->count() === 12 && $words->total() === 14; });
+        $this->get('/dashboard?memory=remembered&memory_level=1&word_page=2')->assertOk()
+            ->assertViewHas('memoryWords', function ($words) { return $words->count() === 2; });
+        $this->get('/profile?memory=forgotten&memory_level=0')->assertOk()->assertSee('owner-forgotten')
+            ->assertViewHas('memoryCounts', ['remembered' => 0, 'forgotten' => 1]);
+        $this->actingAs($other)->get('/dashboard?user_id='.$owner->id)->assertOk()
+            ->assertSee('private-other-word')->assertDontSee('owner-forgotten')->assertDontSee('owner-word-');
+        $this->getJson('/dashboard?memory=invalid')->assertUnprocessable();
+    }
+
+    public function test_practice_coverage_persists_and_is_scoped_to_user_and_level()
+    {
+        $this->mock(HskVocabularyService::class, function ($mock) {
+            $mock->shouldReceive('words')->andReturn([
+                ['word' => 'one', 'pinyin' => 'one', 'meaning' => 'first'],
+                ['word' => 'two', 'pinyin' => 'two', 'meaning' => 'second'],
+            ]);
+        });
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $attempt = ['attempt_id' => (string) Str::uuid(), 'level' => 1,
+            'answers' => [['word' => 'one', 'answer' => 'wrong']]];
+        $this->actingAs($owner)->postJson('/account/results', $attempt)->assertOk();
+        $this->assertDatabaseHas('practice_word_progress', ['user_id' => $owner->id, 'level' => 1, 'word' => 'one']);
+        $this->get('/practice?level=1')->assertOk()->assertViewHas('practicedWords', ['one']);
+        $this->get('/practice?level=2')->assertOk()->assertViewHas('practicedWords', []);
+        $attempt['answers'] = [['word' => 'two', 'answer' => 'second']];
+        $this->postJson('/account/results', $attempt)->assertOk();
+        $this->assertDatabaseMissing('practice_word_progress', ['user_id' => $owner->id, 'word' => 'two']);
+        $attempt['attempt_id'] = (string) Str::uuid();
+        $attempt['answers'] = [['word' => 'invalid', 'answer' => 'second']];
+        $this->postJson('/account/results', $attempt)->assertUnprocessable();
+        $this->assertSame(1, DB::table('practice_word_progress')->where('user_id', $owner->id)->count());
+        $this->actingAs($other)->get('/practice?level=1')->assertOk()->assertViewHas('practicedWords', []);
     }
 
     public function test_legacy_notebook_import_preserves_existing_entries()

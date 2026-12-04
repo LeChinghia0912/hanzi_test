@@ -89,24 +89,63 @@ class AccountController extends Controller
             }
             $correct += $words[$answer['word']]['meaning'] === $answer['answer'] ? 1 : 0;
         }
-        DB::table('practice_results')->insertOrIgnore([
-            'user_id' => $request->user()->id, 'attempt_id' => $data['attempt_id'], 'level' => $data['level'],
-            'total' => count($data['answers']), 'correct' => $correct, 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($request, $data, $correct) {
+            $inserted = DB::table('practice_results')->insertOrIgnore([
+                'user_id' => $request->user()->id, 'attempt_id' => $data['attempt_id'], 'level' => $data['level'],
+                'total' => count($data['answers']), 'correct' => $correct, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            // Retrying the same attempt must not change coverage with a new payload.
+            if ($inserted) {
+                DB::table('practice_word_progress')->insertOrIgnore(array_map(function ($answer) use ($request, $data) {
+                    return ['user_id' => $request->user()->id, 'level' => $data['level'],
+                        'word' => $answer['word'], 'created_at' => now(), 'updated_at' => now()];
+                }, $data['answers']));
+            }
+            });
         return response()->json(['saved' => true]);
     }
 
     public function dashboard(Request $request, HskVocabularyService $service)
     {
+        $request->validate([
+            'memory' => 'nullable|in:all,remembered,forgotten',
+            'memory_level' => 'nullable|integer|between:0,6',
+            'word_page' => 'nullable|integer|min:1',
+        ]);
         $userId = $request->user()->id;
         $savedCount = DB::table('saved_words')->where('user_id', $userId)->count();
         $progress = DB::table('learning_progress')->where('user_id', $userId)->get();
         $levels = [];
+        $catalogWords = [];
         foreach (range(1, 6) as $level) {
-            $words = array_column($service->words($level), 'word');
+            $catalogWords[$level] = collect($service->words($level))->keyBy('word');
+            $words = $catalogWords[$level]->keys()->all();
             $levels[] = ['level' => $level, 'total' => count($words), 'remembered' => $progress->where('level', $level)->where('remembered', true)->whereIn('word', $words)->count()];
         }
-        $results = DB::table('practice_results')->where('user_id', $userId)->orderByDesc('id')->paginate(10);
-        return view('pages.account.dashboard', compact('savedCount', 'levels', 'results'));
+        $memory = $request->input('memory') ?: 'all';
+        $memoryLevel = $request->input('memory_level');
+        $memoryQuery = DB::table('learning_progress')->where('user_id', $userId);
+        if ($memoryLevel !== null && $memoryLevel !== '') {
+            $memoryQuery->where('level', (int) $memoryLevel);
+        }
+        $memoryCounts = [
+            'remembered' => (clone $memoryQuery)->where('remembered', true)->count(),
+            'forgotten' => (clone $memoryQuery)->where('remembered', false)->count(),
+        ];
+        if ($memory !== 'all') {
+            $memoryQuery->where('remembered', $memory === 'remembered');
+        }
+        $memoryWords = $memoryQuery->orderByDesc('updated_at')->orderByDesc('id')
+            ->paginate(12, ['*'], 'word_page')->withQueryString();
+        $notebookWords = DB::table('saved_words')->where('user_id', $userId)
+            ->whereIn('word', $memoryWords->pluck('word'))->get()->keyBy('word');
+        foreach ($memoryWords as $item) {
+            $definition = isset($catalogWords[$item->level]) ? $catalogWords[$item->level]->get($item->word) : null;
+            $notebookWord = $notebookWords->get($item->word);
+            $item->pinyin = $definition['pinyin'] ?? ($notebookWord->pinyin ?? '');
+            $item->definition = $definition['meaning'] ?? ($notebookWord->definition ?? '');
+        }
+        $results = DB::table('practice_results')->where('user_id', $userId)->orderByDesc('id')->paginate(10)->withQueryString();
+        return view('pages.account.dashboard', compact('savedCount', 'levels', 'results', 'memory', 'memoryLevel', 'memoryCounts', 'memoryWords'));
     }
 }

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Sổ Tay Từ Vựng Của Tôi — HoaNgữ')
+@section('title', 'Sổ Tay Từ Vựng Của Tôi — ')
 @section('meta_description', 'Quản lý, tìm kiếm và ôn tập danh sách từ vựng tiếng Trung cá nhân đã được lưu trữ.')
 
 @section('content')
@@ -144,7 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
     grid.querySelectorAll('.btn-remove-word').forEach(btn => {
       btn.addEventListener('click', async () => {
         const word = btn.getAttribute('data-word');
-        if (confirm(`Bạn có chắc chắn muốn xóa "${word}" khỏi sổ tay?`)) {
+        if (await window.HoaNguDialog.confirm(`Bạn có chắc chắn muốn xóa "${word}" khỏi sổ tay?`)) {
           await window.HoaNguNotebook.remove(word);
           renderWords(searchInput.value);
         }
@@ -162,7 +162,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const importButton = document.getElementById('btn-import-legacy');
   if (legacyWords.length) legacyBox.style.display = 'block';
   importButton.addEventListener('click', async () => {
-    if (!confirm('Nhập sổ tay trên trình duyệt này vào tài khoản đang đăng nhập?')) return;
+    if (!await window.HoaNguDialog.confirm('Nhập sổ tay trên trình duyệt này vào tài khoản đang đăng nhập?')) return;
     importButton.disabled = true;
     try {
       window.HoaNguNotebook.items = await window.HoaNguAccount.request('/account/words/import', 'POST', {words: legacyWords});

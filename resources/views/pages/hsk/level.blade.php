@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Từ Vựng HSK Cấp Độ ' . $level . ' — HoaNgữ')
+@section('title', 'Từ Vựng HSK Cấp Độ ' . $level . ' — ')
 @section('meta_description', 'Danh sách từ vựng HSK ' . $level . ' có phiên âm, giải nghĩa tiếng Việt và phát âm audio thực tế.')
 
 @section('content')

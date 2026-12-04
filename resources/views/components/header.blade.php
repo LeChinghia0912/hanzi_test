@@ -40,8 +40,8 @@
   <div class="mobile-drawer-content">
     <div style="display: flex; align-items: center; justify-content: space-between;">
       <a href="{{ url('/') }}" class="brand-logo">
-        <div class="brand-mark">华</div>
-        <span>HoaNgữ</span>
+        <div class="brand-mark"></div>
+        <span></span>
       </a>
       <button type="button" class="btn btn-ghost btn-icon" id="btn-close-mobile-menu" aria-label="Đóng menu">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>

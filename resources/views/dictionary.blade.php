@@ -2,6 +2,8 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
+    <link rel="stylesheet" href="{{ asset('css/dialog.css') }}">
+    <script src="{{ asset('js/dialog.js') }}" defer></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Giao diện API Từ điển đa ngôn ngữ - Tra cứu từ, gợi ý, phát âm TTS. Dựa trên minhqnd/dictionary REST API v1.">
     <title>API Từ Điển Đa Ngôn Ngữ — minhqnd/dictionary v1</title>
@@ -1427,7 +1429,7 @@
         async function doLookup() {
             const word = document.getElementById('lookup-word').value.trim();
             if (!word) {
-                alert('Vui lòng nhập từ cần tra!');
+                window.HoaNguDialog.notify('Vui lòng nhập từ cần tra!');
                 return;
             }
 
@@ -1576,7 +1578,7 @@
         async function doSuggest() {
             const q = document.getElementById('suggest-q').value.trim();
             if (!q) {
-                alert('Vui lòng nhập tiền tố tìm kiếm!');
+                window.HoaNguDialog.notify('Vui lòng nhập tiền tố tìm kiếm!');
                 return;
             }
 
@@ -1636,7 +1638,7 @@
         async function doTTS() {
             const word = document.getElementById('tts-word').value.trim();
             if (!word) {
-                alert('Vui lòng nhập văn bản cần phát âm!');
+                window.HoaNguDialog.notify('Vui lòng nhập văn bản cần phát âm!');
                 return;
             }
 

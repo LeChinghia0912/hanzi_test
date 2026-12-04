@@ -53,7 +53,7 @@ class PageController extends Controller
     /**
      * Flashcards
      */
-    public function flashcards()
+    public function flashcards(Request $request)
     {
         $service = app(\App\Services\HskVocabularyService::class);
         $decks = [];
@@ -62,7 +62,12 @@ class PageController extends Controller
                 return ['word' => $item['word'], 'pinyin' => $item['pinyin'], 'definition' => $item['meaning']];
             }, $service->words($level));
         }
-        return view('pages.flashcards.index', compact('decks'));
+        $flashcardProgress = \Illuminate\Support\Facades\DB::table('learning_progress')
+            ->where('user_id', $request->user()->id)->get(['word', 'level', 'remembered'])
+            ->map(function ($row) {
+                return ['word' => $row->word, 'level' => (int) $row->level, 'remembered' => (bool) $row->remembered];
+            })->all();
+        return view('pages.flashcards.index', compact('decks', 'flashcardProgress'));
     }
 
     /**
@@ -73,7 +78,10 @@ class PageController extends Controller
         $request->validate(['level' => 'nullable|integer|between:1,6']);
         $level = (int) $request->input('level', 2);
         $words = app(\App\Services\HskVocabularyService::class)->words($level);
-        return view('pages.practice.index', compact('words', 'level'));
+        $practicedWords = \Illuminate\Support\Facades\DB::table('practice_word_progress')
+            ->where('user_id', $request->user()->id)->where('level', $level)
+            ->pluck('word')->all();
+        return view('pages.practice.index', compact('words', 'level', 'practicedWords'));
     }
 
     /**

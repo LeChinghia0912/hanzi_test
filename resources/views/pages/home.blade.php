@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'HoaNgữ — Tra Cứu Từ Điển & Học Tiếng Trung Cho Người Việt')
+@section('title', 'Tra Cứu Từ Điển & Học Tiếng Trung Cho Người Việt')
 
 @section('content')
 <section class="reference-search" aria-label="Tra cứu tiếng Trung">

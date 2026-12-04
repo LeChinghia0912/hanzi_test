@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Luyện Tập Flashcard Tiếng Trung 3D — HoaNgữ')
+@section('title', 'Luyện Tập Flashcard Tiếng Trung 3D — ')
 @section('meta_description', 'Ôn tập từ vựng tiếng Trung tương tác bằng Flashcard 3D, hỗ trợ phím tắt, phát âm chuẩn và phản xạ ghi nhớ mặt chữ Hán.')
 
 @section('content')
@@ -41,6 +41,20 @@
       </label>
     </div>
 
+    <label for="flashcard-filter" style="display:block; font-weight:600; margin-bottom:.5rem;">Nhóm từ muốn học</label>
+    <select id="flashcard-filter" style="width:100%; padding:.75rem; background:var(--bg-input); border:1px solid var(--border-default); border-radius:var(--radius-md);">
+      <option value="pending">Chưa học & chưa nhớ</option>
+      <option value="new">Chưa học</option>
+      <option value="hard">Chưa nhớ</option>
+      <option value="good">Đã nhớ</option>
+      <option value="all">Tất cả từ</option>
+    </select>
+    <p id="flashcard-deck-summary" class="text-secondary" style="margin:1rem 0;" aria-live="polite"></p>
+    <details style="margin-bottom:1rem;">
+      <summary style="cursor:pointer;">Xem danh sách từ trong nhóm đã chọn</summary>
+      <div id="flashcard-word-list" style="max-height:300px; overflow:auto; margin-top:.75rem;"></div>
+    </details>
+    <p id="flashcard-empty-message" role="status" style="margin-bottom:1rem;"></p>
     <button type="button" class="btn btn-primary btn-lg" id="btn-start-deck" style="width: 100%;">
       Bắt đầu luyện tập ngay →
     </button>
@@ -48,6 +62,8 @@
 
   <!-- STUDY SCREEN (Hidden initially) -->
   <div id="flashcard-study" style="display: none; max-width: 600px; margin: 0 auto;">
+    <p id="flashcard-study-summary" class="text-secondary" style="margin-bottom:.75rem;" aria-live="polite"></p>
+    <p id="flashcard-saved-status" role="status" style="margin-bottom:.75rem;"></p>
     <!-- Progress Indicator -->
     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem; font-size: 0.9rem;">
       <span class="text-muted">Tiến độ bài học:</span>
@@ -89,7 +105,7 @@
           </div>
 
           <div>
-            <button type="button" class="btn btn-outline btn-sm btn-audio" id="card-back-audio" data-word="你好" data-lang="zh">
+            <button type="button" class="btn btn-outline btn-sm btn-audio btn-audio-label" id="card-back-audio" data-word="你好" data-lang="zh">
               🔊 Nghe phát âm
             </button>
           </div>
@@ -136,7 +152,10 @@
       </div>
     </div>
 
-    <div style="display: flex; gap: 0.75rem; justify-content: center;">
+    <p id="flashcard-finish-summary" class="text-secondary" style="margin-bottom:1rem;"></p>
+    <div class="result-actions">
+      <button type="button" class="btn btn-primary" id="btn-review-hard">Ôn từ chưa nhớ</button>
+      <button type="button" class="btn btn-secondary" id="btn-study-new">Học tiếp từ chưa học</button>
       <button type="button" class="btn btn-primary" id="btn-restart-deck">Học lại bộ này</button>
       <button type="button" class="btn btn-secondary" id="btn-back-setup">Chọn bộ khác</button>
     </div>
@@ -150,6 +169,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // Built-in sets
   const builtInDecks = @json($decks);
 
+  const savedProgress = new Map(@json($flashcardProgress).map(item => [JSON.stringify([item.level, item.word]), item.remembered]));
+  const stateOf = (word, level) => savedProgress.get(JSON.stringify([level, word]));
+  const filterDeck = (deck, level, mode) => deck.filter(card => {
+    const state = stateOf(card.word, level);
+    return mode === 'all' || (mode === 'new' && state === undefined) ||
+      (mode === 'hard' && state === false) || (mode === 'good' && state === true) ||
+      (mode === 'pending' && state !== true);
+  });
+  let sourceDeck = [];
   // State
   let currentDeck = [];
   let currentIndex = 0;
@@ -181,6 +209,46 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnRestart = document.getElementById('btn-restart-deck');
   const btnBackSetup = document.getElementById('btn-back-setup');
 
+  const filterSelect = document.getElementById('flashcard-filter');
+  const btnReviewHard = document.getElementById('btn-review-hard');
+  const btnStudyNew = document.getElementById('btn-study-new');
+  const savedStatus = document.getElementById('flashcard-saved-status');
+  const selectedDeck = () => {
+    const key = document.querySelector('input[name="deck_source"]:checked').value;
+    return key === 'notebook'
+      ? { deck: window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [], level: 0 }
+      : { deck: builtInDecks[key] || [], level: Number(key.replace('hsk', '')) };
+  };
+  const summary = (deck, level) => {
+    const good = filterDeck(deck, level, 'good').length;
+    const hard = filterDeck(deck, level, 'hard').length;
+    return `Đã nhớ: ${good} · Chưa nhớ: ${hard} · Chưa học: ${deck.length - good - hard} / ${deck.length} từ`;
+  };
+  const updateSetup = () => {
+    const { deck, level } = selectedDeck();
+    const filtered = filterDeck(deck, level, filterSelect.value);
+    document.getElementById('flashcard-deck-summary').textContent = summary(deck, level);
+    const list = document.getElementById('flashcard-word-list');
+    list.replaceChildren();
+    filtered.forEach(card => {
+      const row = document.createElement('p');
+      row.style.cssText = 'padding:.75rem 0; border-bottom:1px solid var(--border-subtle); overflow-wrap:anywhere;';
+      row.textContent = `${card.word} · ${card.pinyin || ''} — ${card.definition || ''}`;
+      list.appendChild(row);
+    });
+    btnStart.disabled = filtered.length === 0;
+    document.getElementById('flashcard-empty-message').textContent = filtered.length ? '' : 'Nhóm này chưa có từ. Hãy chọn nhóm hoặc bộ từ khác.';
+  };
+  const updateStudySummary = () => {
+    const text = summary(sourceDeck, currentLevel);
+    document.getElementById('flashcard-study-summary').textContent = text;
+    document.getElementById('flashcard-finish-summary').textContent = text;
+    btnReviewHard.disabled = filterDeck(sourceDeck, currentLevel, 'hard').length === 0;
+    btnStudyNew.disabled = filterDeck(sourceDeck, currentLevel, 'new').length === 0;
+  };
+  filterSelect.addEventListener('change', updateSetup);
+  document.querySelectorAll('input[name="deck_source"]').forEach(input => input.addEventListener('change', updateSetup));
+
   const notebookCountLabel = document.getElementById('notebook-deck-count');
   if (notebookCountLabel && window.HoaNguNotebook) {
     const list = window.HoaNguNotebook.getAll();
@@ -192,13 +260,24 @@ document.addEventListener('DOMContentLoaded', () => {
   const sourceParam = urlParams.get('source');
   const wordParam = urlParams.get('word');
 
-  const startWithDeck = (deck, level = 0) => {
-    currentLevel = level;
+  const startWithDeck = (deck, level = 0, mode = filterSelect.value) => {
+    if (savingCard) return;
+    const filtered = filterDeck(deck || [], level, mode);
     if (!deck || deck.length === 0) {
-      alert('Bộ từ này hiện chưa có dữ liệu. Hãy thêm từ vào sổ tay trước!');
+      window.HoaNguDialog.notify('Bộ từ này hiện chưa có dữ liệu. Hãy thêm từ vào sổ tay trước!');
       return;
     }
-    currentDeck = [...deck];
+    if (!filtered.length) {
+      studyScreen.style.display = finishScreen.style.display = 'none';
+      setupScreen.style.display = 'block';
+      updateSetup();
+      return;
+    }
+    currentLevel = level;
+    sourceDeck = [...deck];
+    currentDeck = filtered;
+    savedStatus.textContent = '';
+    updateStudySummary();
     currentIndex = 0;
     goodCount = 0;
     hardCount = 0;
@@ -220,7 +299,13 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    // New cards start face-up immediately; only manual flips animate.
+    // Flush the reset before updating the answer to prevent a mid-turn flash.
+    const previousTransition = flashcardEl.style.transition;
+    flashcardEl.style.transition = 'none';
     flashcardEl.classList.remove('flipped');
+    void flashcardEl.offsetWidth;
+    flashcardEl.style.transition = previousTransition;
     const card = currentDeck[currentIndex];
 
     frontHanzi.textContent = card.word;
@@ -228,6 +313,8 @@ document.addEventListener('DOMContentLoaded', () => {
     backPinyin.textContent = card.pinyin || '';
     backDef.textContent = card.definition || 'Chưa có giải nghĩa chi tiết.';
     backAudio.setAttribute('data-word', card.word);
+    const previousState = stateOf(card.word, currentLevel);
+    savedStatus.textContent = previousState === undefined ? 'Từ chưa học' : (previousState ? 'Trạng thái đã lưu: Đã nhớ' : 'Trạng thái đã lưu: Chưa nhớ');
 
     // Update Progress
     const total = currentDeck.length;
@@ -236,6 +323,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const flipCard = () => {
+    if (savingCard || studyScreen.style.display !== 'block') return;
     flashcardEl.classList.toggle('flipped');
   };
 
@@ -245,29 +333,36 @@ document.addEventListener('DOMContentLoaded', () => {
   const rateCard = async remembered => {
     if (savingCard || currentIndex >= currentDeck.length || studyScreen.style.display !== 'block') return;
     savingCard = true;
-    btnGood.disabled = btnHard.disabled = btnExit.disabled = true;
+    btnGood.disabled = btnHard.disabled = btnFlip.disabled = btnExit.disabled = true;
+    savedStatus.textContent = 'Đang lưu trạng thái…';
     try {
       await window.HoaNguAccount.request('/account/progress', 'POST', {
         word: currentDeck[currentIndex].word, level: currentLevel, remembered,
       });
+      savedProgress.set(JSON.stringify([currentLevel, currentDeck[currentIndex].word]), remembered);
+      updateStudySummary();
+      updateSetup();
       if (remembered) goodCount++; else hardCount++;
       currentIndex++;
       renderCurrentCard();
-    } catch (error) { window.HoaNguUI.showToast(error.message, 'error'); }
-    finally { savingCard = false; btnGood.disabled = btnHard.disabled = btnExit.disabled = false; }
+    } catch (error) {
+      savedStatus.textContent = 'Chưa lưu được. Hãy bấm Đã nhớ hoặc Chưa nhớ để thử lại.';
+      window.HoaNguUI.showToast(error.message, 'error');
+    }
+    finally { savingCard = false; btnGood.disabled = btnHard.disabled = btnFlip.disabled = btnExit.disabled = false; }
   };
   btnGood.addEventListener('click', () => rateCard(true));
   btnHard.addEventListener('click', () => rateCard(false));
 
-  btnExit.addEventListener('click', () => {
-    if (confirm('Bạn có chắc muốn thoát buổi học?')) {
+  btnExit.addEventListener('click', async () => {
+    if (await window.HoaNguDialog.confirm('Bạn có chắc muốn thoát buổi học?')) {
       studyScreen.style.display = 'none';
       setupScreen.style.display = 'block';
     }
   });
 
   btnRestart.addEventListener('click', () => {
-    startWithDeck(currentDeck, currentLevel);
+    startWithDeck(sourceDeck, currentLevel, 'all');
   });
 
   btnBackSetup.addEventListener('click', () => {
@@ -276,18 +371,19 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   btnStart.addEventListener('click', () => {
-    const selectedSource = document.querySelector('input[name="deck_source"]:checked').value;
-    if (selectedSource === 'notebook') {
-      const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
-      startWithDeck(list);
-    } else {
-      startWithDeck(builtInDecks[selectedSource] || [], Number(selectedSource.replace('hsk', '')));
-    }
+    const { deck, level } = selectedDeck();
+    startWithDeck(deck, level);
   });
+  btnReviewHard.addEventListener('click', () => startWithDeck(sourceDeck, currentLevel, 'hard'));
+  btnStudyNew.addEventListener('click', () => startWithDeck(sourceDeck, currentLevel, 'new'));
+  updateSetup();
 
   if (sourceParam === 'single' && wordParam) {
-    startWithDeck([{ word: wordParam, pinyin: 'Phiên âm', definition: 'Đang xem từ vựng' }]);
+    startWithDeck([{ word: wordParam, pinyin: 'Phiên âm', definition: 'Đang xem từ vựng' }], 0, 'all');
   } else if (sourceParam === 'notebook') {
+    const choice = [...document.querySelectorAll('input[name="deck_source"]')].find(input => input.value === 'notebook');
+    if (choice) choice.checked = true;
+    updateSetup();
     const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
     if (list.length > 0) startWithDeck(list);
   }
@@ -296,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const key = 'hsk' + urlParams.get('level');
     const choice = [...document.querySelectorAll('input[name="deck_source"]')].find(input => input.value === key);
     if (choice) choice.checked = true;
+    updateSetup();
     if (builtInDecks[key]) startWithDeck(builtInDecks[key], Number(urlParams.get('level')));
   }
 

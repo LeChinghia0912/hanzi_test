@@ -1,5 +1,5 @@
 /**
- * HoaNgữ Dictionary API Client Service
+ *  Dictionary API Client Service
  * Encapsulates /api/v1/lookup, /api/v1/suggest, /api/v1/tts
  * Includes debounce, in-memory cache, and audio player helpers
  */

@@ -1,14 +1,14 @@
 @extends('layouts.app')
 
-@section('title', 'Đăng Ký Tài Khoản Mới — HoaNgữ')
-@section('meta_description', 'Tạo tài khoản học tiếng Trung miễn phí trên HoaNgữ để lưu từ vựng, theo dõi tiến độ HSK và bài tập.')
+@section('title', 'Đăng Ký Tài Khoản Mới — ')
+@section('meta_description', 'Tạo tài khoản học tiếng Trung miễn phí trên  để lưu từ vựng, theo dõi tiến độ HSK và bài tập.')
 
 @section('content')
 <div class="container auth-layout" style="padding: 4rem 1.25rem; display: flex; align-items: center; justify-content: center; min-height: 70vh;">
   <div class="card" style="width: 100%; max-width: 480px; padding: clamp(1.25rem, 3vw, 2.5rem); box-shadow: var(--shadow-xl);">
     <div style="text-align: center; margin-bottom: 2rem;">
       <div class="brand-mark" style="margin: 0 auto 0.75rem;">华</div>
-      <h1 style="font-size: 1.6rem; margin-bottom: 0.35rem;">Tạo tài khoản HoaNgữ</h1>
+      <h1 style="font-size: 1.6rem; margin-bottom: 0.35rem;">Tạo tài khoản </h1>
       <p class="text-secondary" style="font-size: 0.9rem;">Bắt đầu học tiếng Trung bài bản và lưu trữ từ vựng của riêng bạn</p>
     </div>
 
@@ -79,7 +79,7 @@
       <div style="display: flex; align-items: flex-start; gap: 0.5rem; margin-bottom: 1.5rem;">
         <input type="checkbox" id="terms-agree" name="terms" value="1" required style="margin-top: 0.25rem; cursor: pointer;">
         <label for="terms-agree" style="font-size: 0.85rem; color: var(--text-secondary); cursor: pointer;">
-          Tôi đồng ý với <a href="#">Điều khoản sử dụng</a> và <a href="#">Chính sách bảo mật</a> của HoaNgữ.
+          Tôi đồng ý với <a href="#">Điều khoản sử dụng</a> và <a href="#">Chính sách bảo mật</a> của .
         </label>
       </div>
 

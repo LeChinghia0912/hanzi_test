@@ -1,13 +1,13 @@
 @extends('layouts.app')
 
-@section('title', 'Đăng Nhập Tài Khoản — HoaNgữ')
-@section('meta_description', 'Đăng nhập vào HoaNgữ để truy cập sổ tay từ vựng, lưu tiến độ học HSK và kết quả bài tập.')
+@section('title', 'Đăng Nhập Tài Khoản ')
+@section('meta_description', 'Đăng nhập vào  để truy cập sổ tay từ vựng, lưu tiến độ học HSK và kết quả bài tập.')
 
 @section('content')
 <div class="container auth-layout" style="padding: 4rem 1.25rem; display: flex; align-items: center; justify-content: center; min-height: 70vh;">
   <div class="card" style="width: 100%; max-width: 440px; padding: clamp(1.25rem, 3vw, 2.5rem); box-shadow: var(--shadow-xl);">
     <div style="text-align: center; margin-bottom: 2rem;">
-      <div class="brand-mark" style="margin: 0 auto 0.75rem;">华</div>
+      <div class="brand-mark" style="margin: 0 auto 0.75rem;"></div>
       <h1 style="font-size: 1.6rem; margin-bottom: 0.35rem;">Chào mừng trở lại!</h1>
       <p class="text-secondary" style="font-size: 0.9rem;">Đăng nhập để tiếp tục hành trình học tiếng Trung</p>
     </div>
@@ -39,7 +39,7 @@
           <label for="login-password" style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary);">
             Mật khẩu
           </label>
-          <a href="#" style="font-size: 0.8rem;" onclick="alert('Tính năng khôi phục mật khẩu sẽ được hỗ trợ khi kết nối máy chủ gửi email.'); return false;">Quên mật khẩu?</a>
+          <a href="#" style="font-size: 0.8rem;" onclick="window.HoaNguDialog.notify('Tính năng khôi phục mật khẩu sẽ được hỗ trợ khi kết nối máy chủ gửi email.'); return false;">Quên mật khẩu?</a>
         </div>
         <div style="position: relative;">
           <input

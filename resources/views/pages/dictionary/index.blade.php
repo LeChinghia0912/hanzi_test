@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', !empty($word) ? 'Tra từ: ' . $word . ' — HoaNgữ' : 'Từ Điển Trung - Việt Chuẩn Xác — HoaNgữ')
-@section('meta_description', !empty($word) ? 'Tra cứu nghĩa, phát âm, ví dụ và chữ Hán cho từ ' . $word . ' trên từ điển HoaNgữ.' : 'Tra cứu từ điển tiếng Trung - Việt với đầy đủ phát âm, giải nghĩa chuẩn, câu ví dụ và liên kết từ liên quan.')
+@section('title', !empty($word) ? 'Tra từ: ' . $word . ' — ' : 'Từ Điển Trung - Việt Chuẩn Xác — ')
+@section('meta_description', !empty($word) ? 'Tra cứu nghĩa, phát âm, ví dụ và chữ Hán cho từ ' . $word . ' trên từ điển .' : 'Tra cứu từ điển tiếng Trung - Việt với đầy đủ phát âm, giải nghĩa chuẩn, câu ví dụ và liên kết từ liên quan.')
 
 @section('content')
 <div style="background: var(--bg-surface-subtle); padding: 2rem 0; border-bottom: 1px solid var(--border-subtle);">
@@ -195,7 +195,7 @@
                   @endif
 
                   <span class="badge badge-primary">{{ $result['lang_name'] ?? 'Tiếng Trung' }}</span>
-                  <span class="badge badge-pos">Kho từ vựng HoaNgữ</span>
+                  <span class="badge badge-pos">Kho từ vựng </span>
                 </div>
               </div>
 

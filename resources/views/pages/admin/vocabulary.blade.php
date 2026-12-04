@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title', 'Nhập từ vựng Excel — Quản trị HoaNgữ')
+@section('title', 'Nhập từ vựng Excel — Quản trị')
 @push('styles')
 <meta name="robots" content="noindex,nofollow">
 <link rel="stylesheet" href="{{ asset('css/admin-vocabulary.css') }}">

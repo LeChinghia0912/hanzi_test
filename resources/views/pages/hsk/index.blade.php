@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Lộ Trình Học Từ Vựng HSK 1 - HSK 6 — HoaNgữ')
+@section('title', 'Lộ Trình Học Từ Vựng HSK 1 - HSK 6 — ')
 @section('meta_description', 'Khám phá trọn bộ từ vựng luyện thi HSK từ cấp độ 1 đến 6 theo tiêu chuẩn Hán ngữ quốc tế, có kèm phát âm và câu ví dụ.')
 
 @section('content')
@@ -10,7 +10,7 @@
       <span class="badge badge-primary" style="margin-bottom: 0.75rem;">Tiêu chuẩn quốc tế</span>
       <h1 style="font-size: 2.25rem; margin-bottom: 0.75rem;">Lộ Trình Từ Vựng HSK (1 — 6)</h1>
       <p class="text-secondary" style="font-size: 1.05rem; line-height: 1.6;">
-        Hệ thống phân cấp từ vựng chuẩn HSK (Hanyu Shuiping Kaoshi) giúp bạn từng bước tích lũy vốn từ từ cơ bản nhập môn đến thành thạo chuyên sâu.
+        Hệ thống phân cấp từ vựng chuẩn HSK giúp bạn từng bước tích lũy vốn từ từ cơ bản nhập môn đến thành thạo chuyên sâu.
       </p>
     </div>
   </div>
