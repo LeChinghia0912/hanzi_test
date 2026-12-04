@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\VocabularyAiService;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Request;
+
+class VocabularyAiController extends Controller
+{
+    public function examples(Request $request, VocabularyAiService $service)
+    {
+        return $this->generate($request, [$service, 'examples'], 'examples', 'ví dụ');
+    }
+
+    public function explanation(Request $request, VocabularyAiService $service)
+    {
+        return $this->generate($request, [$service, 'explanation'], 'explanation', 'giải nghĩa');
+    }
+
+    private function generate(Request $request, callable $generate, string $key, string $label)
+    {
+        $data = $request->validate([
+            'word' => ['required', 'string', 'max:100', 'regex:/\p{Han}/u'],
+            'pinyin' => ['nullable', 'string', 'max:255'],
+            'definition' => ['nullable', 'string', 'max:5000'],
+            'level' => ['required', 'integer', 'between:0,6'],
+        ]);
+
+        if (blank(config('services.gemini.key'))) {
+            return response()->json(['errors' => [$key => ["Tính năng {$label} AI chưa được cấu hình với Gemini."]]], 503);
+        }
+
+        try {
+            $content = $generate($data);
+        } catch (ConnectionException | RequestException $exception) {
+            if ($exception instanceof RequestException && $exception->response->status() === 429) {
+                return response()->json([
+                    'errors' => [$key => ["Tính năng {$label} AI đang tạm dừng vì Gemini đã đạt giới hạn sử dụng."]],
+                ], 503);
+            }
+            $content = null;
+        }
+
+        if ($content === null) {
+            return response()->json(['errors' => [$key => ["Chưa tải được {$label} AI. Vui lòng thử lại."]]], 502);
+        }
+
+        return response()->json([$key => $content]);
+    }
+}

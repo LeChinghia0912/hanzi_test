@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function flashcards(progress = [], fail = false) {
+function flashcards(progress = [], fail = false, loadExamples) {
   const elements = new Map(), requests = [];
   class Element {
     constructor() {
@@ -31,7 +31,8 @@ function flashcards(progress = [], fail = false) {
     URLSearchParams, alert() {}, confirm: () => true,
     document: { getElementById: el, createElement: () => new Element(), querySelector: () => radio,
       querySelectorAll: () => [radio], addEventListener: (event, fn) => { if (event === 'DOMContentLoaded') fn(); } },
-    window: { location: { search: '' }, HoaNguUI: { showToast() {} }, HoaNguAccount: { request: async (_, __, data) => {
+    window: { location: { search: '' }, HoaNguUI: { showToast() {} }, HoaNguAccount: { request: async (path, _, data) => {
+      if (path === '/flashcards/examples') return loadExamples(data);
       requests.push(data); if (failures-- > 0) throw new Error('Offline');
     } } },
   });
@@ -51,6 +52,30 @@ test('saved states filter remembered, forgotten and unseen words independently',
   await p.el('btn-card-good').click();
   p.filter('pending'); assert.equal(p.el('btn-start-deck').disabled, true);
   p.filter('good'); assert.equal(p.el('flashcard-word-list').children.length, 3);
+});
+
+test('AI examples are requested on demand and a late response does not populate the next card', async () => {
+  const words = [];
+  let resolveFirst;
+  const examples = [{ sentence_cn: '我学习中文。', pinyin: 'Wǒ xuéxí Zhōngwén.', sentence_vi: 'Tôi học tiếng Trung.' }];
+  const p = flashcards([], false, ({ word }) => {
+    words.push(word);
+    return word === 'a' ? new Promise(resolve => { resolveFirst = resolve; }) : { examples };
+  });
+  p.el('btn-start-deck').click();
+  assert.deepEqual(words, []);
+  const first = p.el('btn-card-examples').click();
+  assert.equal(p.el('btn-card-examples').disabled, true);
+  await p.el('btn-card-good').click();
+  assert.equal(p.el('btn-card-examples').disabled, false);
+
+  await p.el('btn-card-examples').click();
+  resolveFirst({ examples: [{ sentence_cn: '舊例句' }] });
+  await first;
+
+  assert.deepEqual(words, ['a', 'b']);
+  assert.deepEqual(p.el('card-examples-list').children[0].children.map(node => node.textContent), Object.values(examples[0]));
+  assert.equal(p.el('card-examples-list').children.length, 1);
 });
 
 test('failed save keeps current card and state; successful retry resets the back face', async () => {

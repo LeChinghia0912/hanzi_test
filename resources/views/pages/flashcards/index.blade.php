@@ -126,6 +126,14 @@
       </button>
     </div>
 
+    <section aria-label="Ví dụ do AI tạo" style="margin-top: 1rem;">
+      <button type="button" class="btn btn-outline btn-sm" id="btn-card-examples" aria-controls="card-examples-list">
+        Xem ví dụ AI
+      </button>
+      <p id="card-examples-status" class="text-secondary" role="status"></p>
+      <ol id="card-examples-list" style="display:grid; gap:.5rem; margin-top:.5rem; list-style:none;"></ol>
+    </section>
+
     <div style="text-align: center; margin-top: 1.5rem;">
       <button type="button" class="btn btn-ghost btn-sm text-muted" id="btn-exit-study">
         Dừng bài học
@@ -185,6 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let hardCount = 0;
   let currentLevel = 0;
   let savingCard = false;
+  let cardRevision = 0;
+  const exampleRequests = new Map();
 
   // DOM Elements
   const setupScreen = document.getElementById('flashcard-setup');
@@ -197,6 +207,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const backPinyin = document.getElementById('card-back-pinyin');
   const backDef = document.getElementById('card-back-definition');
   const backAudio = document.getElementById('card-back-audio');
+  const btnExamples = document.getElementById('btn-card-examples');
+  const examplesStatus = document.getElementById('card-examples-status');
+  const examplesList = document.getElementById('card-examples-list');
 
   const progressText = document.getElementById('study-progress-text');
   const progressBar = document.getElementById('study-progress-bar');
@@ -290,6 +303,11 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const renderCurrentCard = () => {
+    cardRevision++;
+    btnExamples.disabled = false;
+    examplesStatus.textContent = '';
+    examplesList.replaceChildren();
+
     if (currentIndex >= currentDeck.length) {
       // Finished
       studyScreen.style.display = 'none';
@@ -330,6 +348,59 @@ document.addEventListener('DOMContentLoaded', () => {
   flashcardEl.addEventListener('click', flipCard);
   btnFlip.addEventListener('click', flipCard);
 
+  btnExamples.addEventListener('click', async () => {
+    const card = currentDeck[currentIndex];
+    if (!card || studyScreen.style.display !== 'block') return;
+
+    const revision = cardRevision;
+    const data = {
+      word: card.word,
+      pinyin: card.pinyin || '',
+      definition: card.definition || '',
+      level: currentLevel,
+    };
+    const key = JSON.stringify(data);
+    btnExamples.disabled = true;
+    examplesStatus.textContent = 'Đang tải câu ví dụ…';
+
+    try {
+      if (!exampleRequests.has(key)) {
+        const request = window.HoaNguAccount.request('/flashcards/examples', 'POST', data).catch(error => {
+          exampleRequests.delete(key);
+          throw error;
+        });
+        exampleRequests.set(key, request);
+      }
+      const { examples } = await exampleRequests.get(key);
+      if (revision !== cardRevision) return;
+
+      examples.forEach(example => {
+        const item = document.createElement('li');
+        item.className = 'card';
+        item.style.cssText = 'padding:.75rem 1rem; overflow-wrap:anywhere;';
+        const sentence = document.createElement('p');
+        sentence.className = 'hanzi';
+        sentence.lang = 'zh';
+        sentence.textContent = example.sentence_cn;
+        const pinyin = document.createElement('p');
+        pinyin.className = 'text-secondary';
+        pinyin.textContent = example.pinyin;
+        const translation = document.createElement('p');
+        translation.textContent = example.sentence_vi;
+        item.appendChild(sentence);
+        item.appendChild(pinyin);
+        item.appendChild(translation);
+        examplesList.appendChild(item);
+      });
+      examplesStatus.textContent = 'Câu ví dụ do AI tạo';
+    } catch (error) {
+      if (revision !== cardRevision) return;
+      examplesStatus.textContent = error.message.startsWith('Tính năng ví dụ AI ')
+        ? error.message : 'Chưa tải được ví dụ AI. Hãy bấm để thử lại.';
+      btnExamples.disabled = false;
+    }
+  });
+
   const rateCard = async remembered => {
     if (savingCard || currentIndex >= currentDeck.length || studyScreen.style.display !== 'block') return;
     savingCard = true;
@@ -356,6 +427,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnExit.addEventListener('click', async () => {
     if (await window.HoaNguDialog.confirm('Bạn có chắc muốn thoát buổi học?')) {
+      cardRevision++;
       studyScreen.style.display = 'none';
       setupScreen.style.display = 'block';
     }
@@ -400,6 +472,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (e) => {
     if (studyScreen.style.display !== 'block') return;
     if (e.code === 'Space') {
+      if (e.target === btnExamples) return;
       e.preventDefault();
       flipCard();
     } else if (e.key === 'ArrowLeft') {

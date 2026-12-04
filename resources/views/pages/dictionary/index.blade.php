@@ -169,6 +169,10 @@
       <!-- RIGHT MAIN CONTENT: Details, Pronunciations, Meanings -->
       <main class="dict-main">
         @foreach($data['results'] as $resultIdx => $result)
+          @php
+            $tabSuffix = $loop->first ? '' : '-' . $loop->iteration;
+          @endphp
+          <section data-dictionary-result style="display:flex; flex-direction:column; gap:1.5rem;">
           <div class="word-hero-card">
             <!-- Header of Word Hero -->
             <div class="word-hero-header">
@@ -242,21 +246,21 @@
 
           <!-- Tabs Nav -->
           <div class="tabs-nav" role="tablist">
-            <button type="button" class="tab-btn active" data-tab="tab-meanings">
+            <button type="button" class="tab-btn active" data-tab="tab-meanings{{ $tabSuffix }}">
               📖 Giải nghĩa chi tiết ({{ count($result['meanings'] ?? []) }})
             </button>
-            <button type="button" class="tab-btn" data-tab="tab-examples">
+            <button type="button" class="tab-btn" data-tab="tab-examples{{ $tabSuffix }}">
               💬 Câu ví dụ
             </button>
             @if(!empty($allRelations))
-              <button type="button" class="tab-btn" data-tab="tab-relations">
+              <button type="button" class="tab-btn" data-tab="tab-relations{{ $tabSuffix }}">
                 🔗 Từ phái sinh & liên quan
               </button>
             @endif
           </div>
 
           <!-- TAB CONTENT 1: Meanings -->
-          <div id="tab-meanings" class="tab-pane active">
+          <div id="tab-meanings{{ $tabSuffix }}" class="tab-pane active">
             @if(!empty($result['meanings']))
               @foreach($result['meanings'] as $mIdx => $m)
                 <div class="meaning-item">
@@ -305,10 +309,33 @@
                 <p class="text-muted">Chưa có giải nghĩa chi tiết cho mục từ này.</p>
               </div>
             @endif
+
+            @if(preg_match('/\p{Han}/u', $data['word']))
+              @auth
+                <div class="meaning-item" data-ai-explanation="{{ route('vocabulary.explanation', [], false) }}"
+                     data-word="{{ $data['word'] }}"
+                     data-pinyin="{{ mb_substr($result['pinyin'] ?? '', 0, 255) }}"
+                     data-definition="{{ mb_substr(implode('; ', array_column($result['meanings'] ?? [], 'definition')), 0, 500) }}"
+                     data-level="{{ max(0, min(6, (int) ($result['hsk_level'] ?? 0))) }}">
+                  <button type="button" class="btn btn-outline btn-sm" aria-controls="word-explanation{{ $tabSuffix }}">Giải thích bằng AI</button>
+                  <p class="text-secondary" role="status"></p>
+                  <div id="word-explanation{{ $tabSuffix }}" data-explanation-content hidden style="overflow-wrap:anywhere;">
+                    <h3 class="meaning-def">Nghĩa của từ</h3>
+                    <p data-explanation-meaning></p>
+                    <h3 class="meaning-def" style="margin-top:.75rem;">Cách dùng</h3>
+                    <p data-explanation-usage></p>
+                  </div>
+                </div>
+              @else
+                <div class="meaning-item">
+                  <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-meanings' . $tabSuffix]) }}">Đăng nhập để xem giải thích bằng AI</a>
+                </div>
+              @endauth
+            @endif
           </div>
 
           <!-- TAB CONTENT 2: Examples -->
-          <div id="tab-examples" class="tab-pane" style="display: none;">
+          <div id="tab-examples{{ $tabSuffix }}" class="tab-pane" style="display: none;">
             @php
               $examples = array_filter($result['meanings'] ?? [], fn($m) => !empty($m['example']));
             @endphp
@@ -328,6 +355,33 @@
                   </div>
                 </div>
               @endforeach
+            @elseif(preg_match('/\p{Han}/u', $data['word']))
+              @auth
+                <div data-ai-examples="{{ route('vocabulary.examples', [], false) }}"
+                     data-word="{{ $data['word'] }}"
+                     data-pinyin="{{ mb_substr($result['pinyin'] ?? '', 0, 255) }}"
+                     data-definition="{{ mb_substr(implode('; ', array_column($result['meanings'] ?? [], 'definition')), 0, 500) }}"
+                     data-level="{{ max(0, min(6, (int) ($result['hsk_level'] ?? 0))) }}">
+                  <p class="text-secondary" role="status" style="margin-bottom:.75rem;"></p>
+                  <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
+                  <div data-example-list></div>
+                  <template>
+                    <div class="meaning-item" style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; overflow-wrap:anywhere;">
+                      <div style="min-width:0;">
+                        <p class="example-hanzi hanzi" lang="zh" data-sentence-cn></p>
+                        <p class="text-secondary" data-sentence-pinyin></p>
+                        <p data-sentence-vi></p>
+                      </div>
+                      <x-audio-button word="" lang="zh" />
+                    </div>
+                  </template>
+                </div>
+              @else
+                <div class="state-box">
+                  <p class="text-muted">Đăng nhập để xem câu ví dụ do AI tạo cho từ này.</p>
+                  <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-examples' . $tabSuffix]) }}">Đăng nhập</a>
+                </div>
+              @endauth
             @else
               <div class="state-box">
                 <div class="state-box-icon">💬</div>
@@ -338,7 +392,7 @@
 
           <!-- TAB CONTENT 3: Relations -->
           @if(!empty($allRelations))
-            <div id="tab-relations" class="tab-pane" style="display: none;">
+            <div id="tab-relations{{ $tabSuffix }}" class="tab-pane" style="display: none;">
               <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem;">
                 @foreach($allRelations as $rel)
                   <a href="{{ url('/dictionary?word=' . urlencode($rel['related_word'])) }}" class="card card-hover" style="padding: 1rem; text-decoration: none; display: flex; align-items: center; justify-content: space-between;">
@@ -351,7 +405,7 @@
               </div>
             </div>
           @endif
-
+          </section>
         @endforeach
       </main>
     </div>
@@ -362,19 +416,78 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  // Tabs switching logic
-  const tabButtons = document.querySelectorAll('.tab-btn');
-  const tabPanes = document.querySelectorAll('.tab-pane');
+  document.querySelectorAll('[data-ai-explanation]').forEach(panel => {
+    const { aiExplanation, word, pinyin, definition, level } = panel.dataset;
+    const button = panel.querySelector('button');
+    const status = panel.querySelector('[role="status"]');
+    const content = panel.querySelector('[data-explanation-content]');
 
-  tabButtons.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const targetId = btn.getAttribute('data-tab');
-      tabButtons.forEach(b => b.classList.remove('active'));
-      tabPanes.forEach(p => p.style.display = 'none');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      status.textContent = 'Đang tải giải thích…';
+      try {
+        const { explanation } = await window.HoaNguAccount.request(aiExplanation, 'POST', { word, pinyin, definition, level: Number(level) });
+        content.querySelector('[data-explanation-meaning]').textContent = explanation.meaning;
+        content.querySelector('[data-explanation-usage]').textContent = explanation.usage;
+        status.textContent = 'Giải thích do AI tạo';
+        content.hidden = false;
+        button.style.display = 'none';
+      } catch (error) {
+        status.textContent = error.message.startsWith('Tính năng giải nghĩa AI ')
+          ? error.message : 'Chưa tải được giải thích AI. Vui lòng thử lại.';
+        button.disabled = false;
+      }
+    });
+  });
 
-      btn.classList.add('active');
-      const targetPane = document.getElementById(targetId);
-      if (targetPane) targetPane.style.display = 'block';
+  const loadExamples = async panel => {
+    const { aiExamples, word, pinyin, definition, level, state } = panel.dataset;
+    if (state === 'loading' || state === 'loaded') return;
+
+    const status = panel.querySelector('[role="status"]');
+    const retry = panel.querySelector('button');
+    const list = panel.querySelector('[data-example-list]');
+    const template = panel.querySelector('template');
+    panel.dataset.state = 'loading';
+    retry.style.display = 'none';
+    status.textContent = 'Đang tải câu ví dụ…';
+
+    try {
+      const { examples } = await window.HoaNguAccount.request(aiExamples, 'POST', { word, pinyin, definition, level: Number(level) });
+      list.replaceChildren(...examples.map(example => {
+        const row = template.content.cloneNode(true);
+        row.querySelector('[data-sentence-cn]').textContent = example.sentence_cn;
+        row.querySelector('[data-sentence-pinyin]').textContent = example.pinyin;
+        row.querySelector('[data-sentence-vi]').textContent = example.sentence_vi;
+        const audio = row.querySelector('.btn-audio');
+        audio.dataset.word = example.sentence_cn;
+        audio.setAttribute('aria-label', 'Nghe câu ví dụ ' + example.sentence_cn);
+        return row;
+      }));
+      panel.dataset.state = 'loaded';
+      status.textContent = 'Câu ví dụ do AI tạo';
+    } catch (error) {
+      panel.dataset.state = 'error';
+      status.textContent = error.message.startsWith('Tính năng ví dụ AI ')
+        ? error.message : 'Chưa tải được ví dụ AI. Vui lòng thử lại.';
+      retry.style.display = '';
+    }
+  };
+
+  document.querySelectorAll('[data-dictionary-result]').forEach(result => {
+    const tabButtons = result.querySelectorAll('.tab-btn');
+    const tabPanes = result.querySelectorAll('.tab-pane');
+    const examples = result.querySelector('[data-ai-examples]');
+    if (examples) examples.querySelector('button').addEventListener('click', () => loadExamples(examples));
+
+    tabButtons.forEach(btn => {
+      const targetPane = document.getElementById(btn.dataset.tab);
+      btn.addEventListener('click', () => {
+        tabButtons.forEach(button => button.classList.toggle('active', button === btn));
+        tabPanes.forEach(pane => pane.style.display = pane === targetPane ? 'block' : 'none');
+        if (examples && targetPane.contains(examples) && !examples.dataset.state) return loadExamples(examples);
+      });
+      if (window.location.hash === '#' + btn.dataset.tab) btn.click();
     });
   });
 

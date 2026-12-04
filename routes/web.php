@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\DictionaryController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\AdminVocabularyController;
+use App\Http\Controllers\VocabularyAiController;
 
 Route::middleware(['auth', 'can:import-dictionary'])->prefix('admin')->group(function () {
     Route::redirect('/', '/admin/vocabulary');
@@ -23,6 +24,7 @@ Route::get('/', [PageController::class, 'home'])->name('home');
 
 // Từ điển Trung - Việt
 Route::get('/dictionary', [DictionaryController::class, 'index'])->name('dictionary.index');
+Route::post('/dictionary/explanation', [VocabularyAiController::class, 'explanation'])->middleware(['auth', 'throttle:10,1'])->name('vocabulary.explanation');
 Route::get('/dictionary/{word}', [DictionaryController::class, 'show'])->name('dictionary.show');
 
 // Lộ trình học từ vựng HSK
@@ -34,6 +36,7 @@ Route::get('/notebooks', [PageController::class, 'notebooks'])->middleware('auth
 
 // Ôn tập Flashcards 3D
 Route::get('/flashcards', [PageController::class, 'flashcards'])->middleware('auth')->name('flashcards.index');
+Route::post('/flashcards/examples', [VocabularyAiController::class, 'examples'])->middleware(['auth', 'throttle:10,1'])->name('vocabulary.examples');
 
 // Luyện tập & Trắc nghiệm
 Route::get('/practice', [PageController::class, 'practice'])->middleware('auth')->name('practice.index');
