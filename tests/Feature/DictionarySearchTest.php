@@ -21,7 +21,8 @@ class DictionarySearchTest extends TestCase
             ->assertJsonFragment(['读书']);
         $response = $this->get('/dictionary?word=' . urlencode('读'));
         $response->assertOk()->assertSee('读书')->assertSee('试读测试');
-        $this->assertSame('读', $response->viewData('matches')->first()->simplified);
+        $this->assertSame('读', $response->viewData('data')['word']);
+        $this->assertNotContains('读', $response->viewData('matches')->pluck('simplified')->all());
         Http::assertNothingSent();
     }
 

@@ -4,42 +4,18 @@
 @section('meta_description', !empty($word) ? 'Tra cứu nghĩa, phát âm, ví dụ và chữ Hán cho từ ' . $word . ' trên từ điển .' : 'Tra cứu từ điển tiếng Trung - Việt với đầy đủ phát âm, giải nghĩa chuẩn, câu ví dụ và liên kết từ liên quan.')
 
 @section('content')
-<div style="background: var(--bg-surface-subtle); padding: 2rem 0; border-bottom: 1px solid var(--border-subtle);">
+<div class="dictionary-search{{ !empty($word) ? ' dictionary-search-compact' : '' }}">
   <div class="container">
-    <div style="max-width: 780px; margin: 0 auto;">
-      <h1 style="font-size: 1.6rem; text-align: center; margin-bottom: 1rem;">
+    <div class="dictionary-search-inner">
+      <h1>
         Từ Điển <span class="text-primary">Trung — Việt</span>
       </h1>
-      <x-search-box :value="$word ?? ''" placeholder="Nhập chữ Hán cần tra (vd: 你好, 学习, 朋友)..." />
+      <x-search-box :value="$word ?? ''" :size="empty($word) ? 'lg' : 'sm'" placeholder="Nhập chữ Hán cần tra (vd: 你好, 学习, 朋友)..." />
     </div>
   </div>
 </div>
 
-<div class="container" style="padding-top: 2rem; padding-bottom: 4rem;">
-  @if($matches && $matches->total() > 0)
-    <section aria-label="Các từ chứa chữ tìm kiếm" style="margin-bottom:2rem;">
-      <h2 style="font-size:1.25rem; margin-bottom:1rem;">{{ $matches->total() }} từ có chứa “{{ $word }}”</h2>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px), 1fr)); gap:1rem;">
-        @foreach($matches as $match)
-          <a href="{{ url('/dictionary?word=' . urlencode($match->simplified)) }}" class="card card-hover" style="padding:1rem;">
-            <span class="hanzi" style="font-size:1.5rem; color:var(--text-primary);">{{ $match->simplified }}</span>
-            <span style="display:block;">{{ $match->pinyin }}</span>
-            @foreach($match->partsOfSpeech as $type)
-              <span class="badge badge-pos">{{ $type->name }}</span>
-            @endforeach
-            <span style="display:block; color:var(--text-secondary);">{{ $match->meanings->pluck('definition_vi')->filter()->unique()->implode('; ') }}</span>
-          </a>
-        @endforeach
-      </div>
-      @if($matches->hasPages())
-        <nav aria-label="Trang kết quả" style="display:flex; gap:1rem; align-items:center; margin-top:1rem;">
-          @if($matches->previousPageUrl())<a class="btn btn-secondary btn-sm" href="{{ $matches->previousPageUrl() }}">← Trang trước</a>@endif
-          <span>Trang {{ $matches->currentPage() }} / {{ $matches->lastPage() }}</span>
-          @if($matches->nextPageUrl())<a class="btn btn-secondary btn-sm" href="{{ $matches->nextPageUrl() }}">Trang sau →</a>@endif
-        </nav>
-      @endif
-    </section>
-  @endif
+<div class="container dictionary-content{{ !empty($word) ? ' dictionary-content-compact' : '' }}">
   @if(!empty($error))
     <div class="state-box" style="border-color: var(--color-danger); background: var(--color-danger-light); color: var(--color-danger); margin-bottom: 2rem;">
       <div class="state-box-icon">⚠️</div>
@@ -108,71 +84,15 @@
     </div>
 
   @elseif(isset($data) && !empty($data['results']))
-    <!-- 2-COLUMN RESULTS LAYOUT -->
-    <div class="dict-layout">
-      <!-- LEFT SIDEBAR: Words, Related, Shortcuts -->
-      <aside class="dict-sidebar">
-        <!-- Quick Actions Card -->
-        <div class="card" style="padding: 1.25rem;">
-          <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
-            Thao tác nhanh
-          </h4>
-          <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            <button type="button" class="btn btn-outline" style="width: 100%; justify-content: flex-start;" id="btn-save-notebook" data-word="{{ $data['word'] }}" data-pinyin="{{ $data['results'][0]['pinyin'] ?? '' }}" data-definition="{{ implode('; ', array_column($data['results'][0]['meanings'] ?? [], 'definition')) }}">
-              <span id="save-icon">⭐</span>
-              <span id="save-text">Lưu vào sổ tay</span>
-            </button>
-            <button type="button" class="btn btn-secondary" style="width: 100%; justify-content: flex-start;" data-copy="{{ $data['word'] }}">
-              <span>📋</span>
-              <span>Sao chép chữ Hán</span>
-            </button>
-            <a href="{{ url('/flashcards?source=single&word=' . urlencode($data['word'])) }}" class="btn btn-secondary" style="width: 100%; justify-content: flex-start;">
-              <span>🎴</span>
-              <span>Luyện Flashcard từ này</span>
-            </a>
-          </div>
-        </div>
-
-        <!-- Related words (Relations) -->
-        @php
-          $allRelations = [];
-          foreach($data['results'] as $res) {
-            if (!empty($res['relations'])) {
-              foreach($res['relations'] as $rel) {
-                $allRelations[] = $rel;
-              }
-            }
-          }
-        @endphp
-
-        @if(!empty($allRelations))
-          <div class="card" style="padding: 1.25rem;">
-            <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
-              Từ liên quan & phái sinh ({{ count($allRelations) }})
-            </h4>
-            <div style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 400px; overflow-y: auto;">
-              @foreach($allRelations as $rel)
-                <a href="{{ url('/dictionary?word=' . urlencode($rel['related_word'])) }}" class="card-hover" style="display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; border-radius: var(--radius-md); background: var(--bg-surface-subtle); text-decoration: none;">
-                  <span class="hanzi" style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary);">
-                    {{ $rel['related_word'] }}
-                  </span>
-                  <span class="badge badge-pos" style="font-size: 0.7rem;">
-                    {{ $rel['relation_type'] ?? 'Liên quan' }}
-                  </span>
-                </a>
-              @endforeach
-            </div>
-          </div>
-        @endif
-      </aside>
-
-      <!-- RIGHT MAIN CONTENT: Details, Pronunciations, Meanings -->
-      <main class="dict-main">
+    @php
+      $allRelations = collect($data['results'])->pluck('relations')->collapse()->all();
+    @endphp
+    <div class="dict-main">
         @foreach($data['results'] as $resultIdx => $result)
           @php
             $tabSuffix = $loop->first ? '' : '-' . $loop->iteration;
           @endphp
-          <section data-dictionary-result style="display:flex; flex-direction:column; gap:1.5rem;">
+          <section class="dictionary-entry" data-dictionary-result>
           <div class="word-hero-card">
             <!-- Header of Word Hero -->
             <div class="word-hero-header">
@@ -199,7 +119,6 @@
                   @endif
 
                   <span class="badge badge-primary">{{ $result['lang_name'] ?? 'Tiếng Trung' }}</span>
-                  <span class="badge badge-pos">Kho từ vựng </span>
                 </div>
               </div>
 
@@ -240,6 +159,16 @@
                     @endforeach
                   @endif
                 </div>
+              </div>
+            @endif
+            @if($loop->first)
+              <div class="dictionary-actions" role="group" aria-label="Thao tác nhanh">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-save-notebook" data-word="{{ $data['word'] }}" data-pinyin="{{ $result['pinyin'] ?? '' }}" data-definition="{{ implode('; ', array_column($result['meanings'] ?? [], 'definition')) }}">
+                  <span id="save-icon">⭐</span>
+                  <span id="save-text">Lưu vào sổ tay</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" data-copy="{{ $data['word'] }}">📋 Sao chép chữ Hán</button>
+                <a href="{{ url('/flashcards?source=single&word=' . urlencode($data['word'])) }}" class="btn btn-secondary btn-sm">🎴 Luyện Flashcard</a>
               </div>
             @endif
           </div>
@@ -409,8 +338,32 @@
           @endif
           </section>
         @endforeach
-      </main>
     </div>
+  @endif
+
+  @if($matches && $matches->total() > 0)
+    <section class="dictionary-matches" aria-label="Các từ chứa chữ tìm kiếm">
+      <h2>{{ $matches->total() }} từ có chứa “{{ $word }}”</h2>
+      <div class="dictionary-match-grid">
+        @foreach($matches as $match)
+          <a href="{{ url('/dictionary?word=' . urlencode($match->simplified)) }}" class="card card-hover dictionary-match">
+            <span class="hanzi">{{ $match->simplified }}</span>
+            <span class="text-secondary">{{ $match->pinyin }}</span>
+            @foreach($match->partsOfSpeech as $type)
+              <span class="badge badge-pos">{{ $type->name }}</span>
+            @endforeach
+            <div class="text-secondary">{{ $match->meanings->pluck('definition_vi')->filter()->unique()->implode('; ') }}</div>
+          </a>
+        @endforeach
+      </div>
+      @if($matches->hasPages())
+        <nav class="dictionary-pagination" aria-label="Trang kết quả">
+          @if($matches->previousPageUrl())<a class="btn btn-secondary btn-sm" href="{{ $matches->previousPageUrl() }}">← Trang trước</a>@endif
+          <span>Trang {{ $matches->currentPage() }} / {{ $matches->lastPage() }}</span>
+          @if($matches->nextPageUrl())<a class="btn btn-secondary btn-sm" href="{{ $matches->nextPageUrl() }}">Trang sau →</a>@endif
+        </nav>
+      @endif
+    </section>
   @endif
 </div>
 @endsection

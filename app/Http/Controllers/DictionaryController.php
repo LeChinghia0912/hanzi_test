@@ -143,14 +143,17 @@ class DictionaryController extends Controller
 
         if (!empty($word)) {
             $word = trim($word);
-            $matches = app(DictionarySearchService::class)->query($word)
-                ->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
-
             // 1. Kiểm tra CSDL nội bộ trước (Local-First)
             $localWord = \App\Models\Word::with(['meanings', 'examples', 'pronunciations', 'relations'])
                 ->where('simplified', $word)
                 ->orWhere('traditional', $word)
                 ->first();
+
+            $search = app(DictionarySearchService::class)->query($word);
+            if ($localWord) {
+                $search->where('id', '<>', $localWord->id);
+            }
+            $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
 
             if ($localWord) {
                 $data = [
