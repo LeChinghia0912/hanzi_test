@@ -18,7 +18,7 @@
 
 <div class="container" style="padding: 2.5rem 1.25rem 4rem;">
   <!-- CONTROLS & SOURCE SELECTION -->
-  <div id="flashcard-setup" class="card" style="max-width: 580px; margin: 0 auto; padding: 2rem;">
+  <div id="flashcard-setup" class="card" style="max-width: 580px; margin: 0 auto; padding: clamp(1.25rem, 3vw, 2rem);">
     <h3 style="font-size: 1.25rem; margin-bottom: 1.25rem; text-align: center;">Chọn bộ thẻ muốn học</h3>
 
     <div style="display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.75rem;">
@@ -98,7 +98,7 @@
     </div>
 
     <!-- ACTION BUTTONS -->
-    <div style="display: flex; justify-content: center; gap: 1rem; margin-top: 2rem;">
+    <div class="study-actions">
       <button type="button" class="btn btn-secondary btn-lg" id="btn-card-hard" style="flex: 1; border-color: var(--color-danger); color: var(--color-danger);">
         ✕ Chưa nhớ (←)
       </button>
@@ -118,7 +118,7 @@
   </div>
 
   <!-- FINISH SCREEN -->
-  <div id="flashcard-finish" class="card" style="display: none; max-width: 520px; margin: 2rem auto; padding: 2.5rem; text-align: center;">
+  <div id="flashcard-finish" class="card" style="display: none; max-width: 520px; margin: 2rem auto; padding: clamp(1.25rem, 3vw, 2.5rem); text-align: center;">
     <div style="font-size: 3.5rem; margin-bottom: 0.75rem;">🎉</div>
     <h2 style="font-size: 1.75rem; margin-bottom: 0.5rem;">Hoàn thành buổi luyện tập!</h2>
     <p class="text-secondary" style="margin-bottom: 1.5rem;">

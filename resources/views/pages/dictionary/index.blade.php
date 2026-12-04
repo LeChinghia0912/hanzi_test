@@ -19,7 +19,7 @@
   @if($matches && $matches->total() > 0)
     <section aria-label="Các từ chứa chữ tìm kiếm" style="margin-bottom:2rem;">
       <h2 style="font-size:1.25rem; margin-bottom:1rem;">{{ $matches->total() }} từ có chứa “{{ $word }}”</h2>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:1rem;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px), 1fr)); gap:1rem;">
         @foreach($matches as $match)
           <a href="{{ url('/dictionary?word=' . urlencode($match->simplified)) }}" class="card card-hover" style="padding:1rem;">
             <span class="hanzi" style="font-size:1.5rem; color:var(--text-primary);">{{ $match->simplified }}</span>
@@ -51,9 +51,9 @@
 
   @if(empty($word))
     <!-- EMPTY STATE: Haven't searched yet -->
-    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; align-items: start;">
+    <div class="dictionary-welcome-grid">
       <div>
-        <div class="card" style="padding: 2.5rem; text-align: center;">
+        <div class="card" style="padding: clamp(1.25rem, 3vw, 2.5rem); text-align: center;">
           <div style="font-size: 3.5rem; margin-bottom: 1rem;">📖</div>
           <h2 style="font-size: 1.5rem; margin-bottom: 0.75rem;">Nhập chữ Hán vào ô tìm kiếm để bắt đầu tra từ</h2>
           <p class="text-secondary" style="max-width: 520px; margin: 0 auto 1.5rem;">

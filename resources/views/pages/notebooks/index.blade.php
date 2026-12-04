@@ -50,7 +50,7 @@
   </div>
 
   <!-- Words List / Cards -->
-  <div id="notebook-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem;">
+  <div id="notebook-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1.25rem;">
     <!-- Rendered dynamically by JS -->
   </div>
 
@@ -100,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (exportBtn) exportBtn.style.display = 'inline-flex';
 
     if (filtered.length === 0) {
-      grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 2rem;">Không tìm thấy từ nào khớp với từ khóa tìm kiếm.</div>';
+      grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: clamp(1.25rem, 3vw, 2rem);">Không tìm thấy từ nào khớp với từ khóa tìm kiếm.</div>';
       return;
     }
 
@@ -129,7 +129,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         </div>
 
-        <div style="margin-top: 1.25rem; pt: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
+        <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
           <a href="/dictionary?word=${encodeURIComponent(raw.word)}" style="font-size: 0.85rem; font-weight: 600;">
             Tra chi tiết →
           </a>

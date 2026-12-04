@@ -143,7 +143,7 @@
       <a href="{{ url('/hsk') }}" class="btn btn-outline btn-sm">Xem chi tiết cả 6 cấp độ →</a>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1.25rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 1.25rem;">
       @php
         $levels = [
           ['level' => 1, 'name' => 'HSK 1', 'desc' => 'Cơ bản nhập môn', 'words' => 150, 'badge' => 'badge-hsk-1'],

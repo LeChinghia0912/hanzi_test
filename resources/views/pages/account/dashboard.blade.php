@@ -11,7 +11,7 @@
   </div>
   <h2>Tiến độ HSK</h2>
   <p class="text-secondary">Số từ bạn đánh dấu “Đã nhớ” trong Flashcards của từng bộ HSK.</p>
-  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin:20px 0 32px;">
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px), 1fr)); gap:16px; margin:20px 0 32px;">
     @foreach ($levels as $item)
       <a href="{{ url('/flashcards?source=hsk&level='.$item['level']) }}" class="card" style="padding:20px;">
         <h3>HSK {{ $item['level'] }}</h3>

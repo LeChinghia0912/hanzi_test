@@ -29,7 +29,7 @@
     <p class="text-secondary">Mỗi lượt tối đa 20 câu, chọn ngẫu nhiên từ bộ HSK {{ $level }}.</p>
   </form>
   <!-- QUIZ CONTAINER -->
-  <div id="quiz-wrapper" class="card" style="max-width: 650px; margin: 0 auto; padding: 2.5rem;">
+  <div id="quiz-wrapper" class="card" style="max-width: 650px; margin: 0 auto; padding: clamp(1.25rem, 3vw, 2.5rem);">
     <!-- Quiz Header with Progress -->
     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
       <span class="badge badge-pos" id="quiz-question-num">Câu hỏi 1 / 5</span>
@@ -71,12 +71,12 @@
   </div>
 
   <!-- RESULT SCREEN (Initially Hidden) -->
-  <div id="quiz-result" class="card" style="display: none; max-width: 580px; margin: 0 auto; padding: 2.5rem; text-align: center;">
+  <div id="quiz-result" class="card" style="display: none; max-width: 580px; margin: 0 auto; padding: clamp(1.25rem, 3vw, 2.5rem); text-align: center;">
     <div style="font-size: 3.5rem; margin-bottom: 0.75rem;">🏆</div>
     <h2 style="font-size: 1.75rem; margin-bottom: 0.5rem;">Kết Quả Bài Luyện Tập</h2>
     <p class="text-secondary" style="margin-bottom: 2rem;">Tuyệt vời! Bạn đã hoàn thành tất cả các câu hỏi trắc nghiệm.</p>
 
-    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 2rem;">
+    <div class="quiz-result-stats">
       <div class="card" style="padding: 1rem;">
         <div style="font-size: 1.75rem; font-weight: 800; color: var(--text-primary);" id="res-total">5</div>
         <div style="font-size: 0.8rem; color: var(--text-muted);">Tổng câu hỏi</div>
@@ -93,7 +93,7 @@
 
     <p id="result-save-status" role="status" style="margin-bottom:12px;"></p>
     <button type="button" id="btn-save-result" class="btn btn-secondary" style="display:none; margin-bottom:16px;">Thử lưu lại kết quả</button>
-    <div style="display: flex; gap: 0.75rem; justify-content: center;">
+    <div class="result-actions">
       <button type="button" class="btn btn-primary" id="btn-retry-quiz">Làm lại bài này</button>
       <a href="{{ url('/flashcards?source=hsk&level=' . $level) }}" class="btn btn-secondary">Chuyển sang Flashcard</a>
     </div>

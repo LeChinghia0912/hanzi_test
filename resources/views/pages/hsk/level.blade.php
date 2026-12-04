@@ -50,7 +50,7 @@
     <p class="state-box">Danh mục này chưa có từ vựng.</p>
   @endif
   <!-- Words Grid -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.25rem;">
+  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1.25rem;">
     @foreach($words as $item)
       @php($wordTypes = $partsOfSpeech[$item['word']] ?? [])
       <div class="card card-hover hsk-word-card" data-types="{{ json_encode($wordTypes, JSON_UNESCAPED_UNICODE) }}" data-search="{{ $item['word'] }} {{ $item['pinyin'] }} {{ $item['meaning'] }}" style="padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;">
@@ -75,7 +75,7 @@
           </div>
         </div>
 
-        <div style="margin-top: 1.25rem; pt: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
+        <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
           <a href="{{ url('/dictionary?word=' . urlencode($item['word'])) }}" style="font-size: 0.85rem; font-weight: 600;">
             Tra chi tiết →
           </a>

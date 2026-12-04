@@ -17,7 +17,7 @@
 </div>
 
 <div class="container" style="padding: 3.5rem 1.25rem;">
-  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.75rem;">
+  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1.75rem;">
     @php
       $hskLevels = [
         [
