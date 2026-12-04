@@ -126,9 +126,9 @@
       </button>
     </div>
 
-    <section aria-label="Ví dụ do AI tạo" style="margin-top: 1rem;">
+    <section aria-label="Câu ví dụ" style="margin-top: 1rem;">
       <button type="button" class="btn btn-outline btn-sm" id="btn-card-examples" aria-controls="card-examples-list">
-        Xem ví dụ AI
+        Xem câu ví dụ
       </button>
       <p id="card-examples-status" class="text-secondary" role="status"></p>
       <ol id="card-examples-list" style="display:grid; gap:.5rem; margin-top:.5rem; list-style:none;"></ol>
@@ -392,11 +392,11 @@ document.addEventListener('DOMContentLoaded', () => {
         item.appendChild(translation);
         examplesList.appendChild(item);
       });
-      examplesStatus.textContent = 'Câu ví dụ do AI tạo';
+      examplesStatus.textContent = '';
     } catch (error) {
       if (revision !== cardRevision) return;
       examplesStatus.textContent = error.message.startsWith('Tính năng ví dụ AI ')
-        ? error.message : 'Chưa tải được ví dụ AI. Hãy bấm để thử lại.';
+        ? error.message.replace(' AI ', ' ') : 'Chưa tải được câu ví dụ. Hãy bấm để thử lại.';
       btnExamples.disabled = false;
     }
   });

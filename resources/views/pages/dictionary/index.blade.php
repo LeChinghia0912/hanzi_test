@@ -317,8 +317,9 @@
                      data-pinyin="{{ mb_substr($result['pinyin'] ?? '', 0, 255) }}"
                      data-definition="{{ mb_substr(implode('; ', array_column($result['meanings'] ?? [], 'definition')), 0, 500) }}"
                      data-level="{{ max(0, min(6, (int) ($result['hsk_level'] ?? 0))) }}">
-                  <button type="button" class="btn btn-outline btn-sm" aria-controls="word-explanation{{ $tabSuffix }}">Giải thích bằng AI</button>
-                  <p class="text-secondary" role="status"></p>
+                  <p class="text-secondary" role="status">Đang tải giải thích…</p>
+                  <div class="skeleton" data-loading aria-hidden="true" style="height:1rem; width:85%; margin-top:.5rem;"></div>
+                  <button type="button" class="btn btn-outline btn-sm" aria-controls="word-explanation{{ $tabSuffix }}" style="display:none;">Thử lại</button>
                   <div id="word-explanation{{ $tabSuffix }}" data-explanation-content hidden style="overflow-wrap:anywhere;">
                     <h3 class="meaning-def">Nghĩa của từ</h3>
                     <p data-explanation-meaning></p>
@@ -328,7 +329,7 @@
                 </div>
               @else
                 <div class="meaning-item">
-                  <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-meanings' . $tabSuffix]) }}">Đăng nhập để xem giải thích bằng AI</a>
+                  <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-meanings' . $tabSuffix]) }}">Đăng nhập để xem giải thích</a>
                 </div>
               @endauth
             @endif
@@ -363,6 +364,7 @@
                      data-definition="{{ mb_substr(implode('; ', array_column($result['meanings'] ?? [], 'definition')), 0, 500) }}"
                      data-level="{{ max(0, min(6, (int) ($result['hsk_level'] ?? 0))) }}">
                   <p class="text-secondary" role="status" style="margin-bottom:.75rem;"></p>
+                  <div class="skeleton" data-loading aria-hidden="true" hidden style="height:1rem; width:65%; margin-bottom:.75rem;"></div>
                   <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
                   <div data-example-list></div>
                   <template>
@@ -378,7 +380,7 @@
                 </div>
               @else
                 <div class="state-box">
-                  <p class="text-muted">Đăng nhập để xem câu ví dụ do AI tạo cho từ này.</p>
+                  <p class="text-muted">Đăng nhập để xem thêm câu ví dụ cho từ này.</p>
                   <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-examples' . $tabSuffix]) }}">Đăng nhập</a>
                 </div>
               @endauth
@@ -416,29 +418,35 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('[data-ai-explanation]').forEach(panel => {
-    const { aiExplanation, word, pinyin, definition, level } = panel.dataset;
-    const button = panel.querySelector('button');
+  const loadExplanation = async panel => {
+    const { aiExplanation, word, pinyin, definition, level, state } = panel.dataset;
+    if (state === 'loading' || state === 'loaded') return;
+
+    const retry = panel.querySelector('button');
     const status = panel.querySelector('[role="status"]');
     const content = panel.querySelector('[data-explanation-content]');
+    const loading = panel.querySelector('[data-loading]');
+    panel.dataset.state = 'loading';
+    retry.style.display = 'none';
+    loading.hidden = false;
+    status.textContent = 'Đang tải giải thích…';
 
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      status.textContent = 'Đang tải giải thích…';
-      try {
-        const { explanation } = await window.HoaNguAccount.request(aiExplanation, 'POST', { word, pinyin, definition, level: Number(level) });
-        content.querySelector('[data-explanation-meaning]').textContent = explanation.meaning;
-        content.querySelector('[data-explanation-usage]').textContent = explanation.usage;
-        status.textContent = 'Giải thích do AI tạo';
-        content.hidden = false;
-        button.style.display = 'none';
-      } catch (error) {
-        status.textContent = error.message.startsWith('Tính năng giải nghĩa AI ')
-          ? error.message : 'Chưa tải được giải thích AI. Vui lòng thử lại.';
-        button.disabled = false;
-      }
-    });
-  });
+    try {
+      const { explanation } = await window.HoaNguAccount.request(aiExplanation, 'POST', { word, pinyin, definition, level: Number(level) });
+      content.querySelector('[data-explanation-meaning]').textContent = explanation.meaning;
+      content.querySelector('[data-explanation-usage]').textContent = explanation.usage;
+      content.hidden = false;
+      panel.dataset.state = 'loaded';
+      status.textContent = '';
+    } catch (error) {
+      panel.dataset.state = 'error';
+      status.textContent = error.message.startsWith('Tính năng giải nghĩa AI ')
+        ? error.message.replace(' AI ', ' ') : 'Chưa tải được giải thích. Vui lòng thử lại.';
+      retry.style.display = '';
+    } finally {
+      loading.hidden = true;
+    }
+  };
 
   const loadExamples = async panel => {
     const { aiExamples, word, pinyin, definition, level, state } = panel.dataset;
@@ -448,8 +456,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const retry = panel.querySelector('button');
     const list = panel.querySelector('[data-example-list]');
     const template = panel.querySelector('template');
+    const loading = panel.querySelector('[data-loading]');
     panel.dataset.state = 'loading';
     retry.style.display = 'none';
+    loading.hidden = false;
     status.textContent = 'Đang tải câu ví dụ…';
 
     try {
@@ -465,19 +475,23 @@ document.addEventListener('DOMContentLoaded', () => {
         return row;
       }));
       panel.dataset.state = 'loaded';
-      status.textContent = 'Câu ví dụ do AI tạo';
+      status.textContent = '';
     } catch (error) {
       panel.dataset.state = 'error';
       status.textContent = error.message.startsWith('Tính năng ví dụ AI ')
-        ? error.message : 'Chưa tải được ví dụ AI. Vui lòng thử lại.';
+        ? error.message.replace(' AI ', ' ') : 'Chưa tải được câu ví dụ. Vui lòng thử lại.';
       retry.style.display = '';
+    } finally {
+      loading.hidden = true;
     }
   };
 
   document.querySelectorAll('[data-dictionary-result]').forEach(result => {
-    const tabButtons = result.querySelectorAll('.tab-btn');
+    const tabButtons = Array.from(result.querySelectorAll('.tab-btn'));
     const tabPanes = result.querySelectorAll('.tab-pane');
+    const explanation = result.querySelector('[data-ai-explanation]');
     const examples = result.querySelector('[data-ai-examples]');
+    if (explanation) explanation.querySelector('button').addEventListener('click', () => loadExplanation(explanation));
     if (examples) examples.querySelector('button').addEventListener('click', () => loadExamples(examples));
 
     tabButtons.forEach(btn => {
@@ -485,10 +499,13 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.addEventListener('click', () => {
         tabButtons.forEach(button => button.classList.toggle('active', button === btn));
         tabPanes.forEach(pane => pane.style.display = pane === targetPane ? 'block' : 'none');
+        if (explanation && targetPane.contains(explanation) && !explanation.dataset.state) return loadExplanation(explanation);
         if (examples && targetPane.contains(examples) && !examples.dataset.state) return loadExamples(examples);
       });
-      if (window.location.hash === '#' + btn.dataset.tab) btn.click();
     });
+    const initialTab = tabButtons.find(btn => window.location.hash === '#' + btn.dataset.tab)
+      || tabButtons.find(btn => btn.classList.contains('active'));
+    if (initialTab) initialTab.click();
   });
 
   // Notebook save/toggle logic

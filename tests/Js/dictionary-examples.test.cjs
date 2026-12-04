@@ -3,37 +3,64 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-test('the explanation button renders meaning and usage after a successful request', async () => {
+test('the active meanings tab loads automatically, shows progress, and permits retry after a failure', async () => {
   const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
     .split('<script>')[1].split('</script>')[0];
   const requests = [];
   const status = {};
   const meaning = {};
   const usage = {};
+  const loading = { hidden: true };
   const content = { hidden: true, querySelector: selector => selector === '[data-explanation-meaning]' ? meaning : usage };
   const button = { style: {}, addEventListener: (_, handler) => { button.click = handler; } };
   const panel = {
     dataset: { aiExplanation: '/dictionary/explanation', word: '碗', pinyin: 'wǎn', definition: 'bát chén', level: '3' },
-    querySelector: selector => ({ '[role="status"]': status, button, '[data-explanation-content]': content })[selector],
+    querySelector: selector => ({ '[role="status"]': status, button, '[data-explanation-content]': content, '[data-loading]': loading })[selector],
+  };
+  const pane = { style: {}, contains: element => element === panel };
+  let initialLoad;
+  let failInitialRequest;
+  const tab = {
+    dataset: { tab: 'tab-meanings' }, classList: { toggle() {}, contains: () => true },
+    addEventListener: (_, handler) => { tab.click = () => { initialLoad = handler(); }; },
+  };
+  const result = {
+    querySelector: selector => selector === '[data-ai-explanation]' ? panel : null,
+    querySelectorAll: selector => selector === '.tab-btn' ? [tab] : [pane],
   };
   vm.runInNewContext(source, {
     document: {
-      querySelectorAll: selector => selector === '[data-ai-explanation]' ? [panel] : [], getElementById: () => null,
+      querySelectorAll: selector => selector === '[data-dictionary-result]' ? [result] : [],
+      getElementById: id => id === 'tab-meanings' ? pane : null,
       addEventListener: (_, handler) => handler(),
     },
-    window: { HoaNguAccount: { async request(path, method, data) {
+    window: { location: { hash: '' }, HoaNguAccount: { async request(path, method, data) {
       requests.push({ path, method, ...data });
+      if (requests.length === 1) return new Promise((_, reject) => { failInitialRequest = reject; });
       return { explanation: { meaning: 'Cái bát hoặc chén.', usage: '一碗饭 nghĩa là một bát cơm.' } };
     } } },
   });
 
-  assert.equal(requests.length, 0);
-  await button.click();
   assert.deepEqual(requests, [{ path: '/dictionary/explanation', method: 'POST', word: '碗', pinyin: 'wǎn', definition: 'bát chén', level: 3 }]);
+  assert.equal(status.textContent, 'Đang tải giải thích…');
+  assert.equal(loading.hidden, false);
+  assert.equal(content.hidden, true);
+  assert.equal(button.style.display, 'none');
+
+  failInitialRequest(new Error('Offline'));
+  await initialLoad;
+  assert.equal(loading.hidden, true);
+  assert.equal(button.style.display, '');
+
+  await button.click();
+  tab.click();
+  assert.equal(requests.length, 2);
+  assert.equal(loading.hidden, true);
+  assert.equal(button.style.display, 'none');
   assert.equal(content.hidden, false);
   assert.equal(meaning.textContent, 'Cái bát hoặc chén.');
   assert.equal(usage.textContent, '一碗饭 nghĩa là một bát cơm.');
-  assert.equal(status.textContent, 'Giải thích do AI tạo');
+  assert.equal(status.textContent, '');
 });
 
 test('the dictionary examples tab loads on demand, retries errors and renders the result once', async () => {
@@ -45,6 +72,7 @@ test('the dictionary examples tab loads on demand, retries errors and renders th
     { sentence_cn: '请给我一个碗。', pinyin: 'Qǐng gěi wǒ yí ge wǎn.', sentence_vi: 'Vui lòng cho tôi một cái bát.' },
   ];
   const status = {};
+  const loading = { hidden: true };
   const retry = { style: {}, addEventListener: (_, handler) => { retry.click = handler; } };
   const list = { replaceChildren: (...rows) => { list.rows = rows; } };
   const template = { content: { cloneNode() {
@@ -56,11 +84,11 @@ test('the dictionary examples tab loads on demand, retries errors and renders th
   } } };
   const panel = {
     dataset: { aiExamples: '/flashcards/examples', word: '碗', pinyin: 'wǎn', definition: 'cái bát', level: '3' },
-    querySelector: selector => ({ '[role="status"]': status, button: retry, '[data-example-list]': list, template })[selector],
+    querySelector: selector => ({ '[role="status"]': status, button: retry, '[data-example-list]': list, '[data-loading]': loading, template })[selector],
   };
   const pane = { style: {}, contains: element => element === panel };
-  const tab = { dataset: { tab: 'tab-examples' }, classList: { toggle() {} }, addEventListener: (_, handler) => { tab.click = handler; } };
-  const result = { querySelector: () => panel, querySelectorAll: selector => selector === '.tab-btn' ? [tab] : [pane] };
+  const tab = { dataset: { tab: 'tab-examples' }, classList: { toggle() {}, contains: () => false }, addEventListener: (_, handler) => { tab.click = handler; } };
+  const result = { querySelector: selector => selector === '[data-ai-examples]' ? panel : null, querySelectorAll: selector => selector === '.tab-btn' ? [tab] : [pane] };
   vm.runInNewContext(source, {
     document: {
       querySelectorAll: selector => selector === '[data-dictionary-result]' ? [result] : [],
@@ -85,6 +113,8 @@ test('the dictionary examples tab loads on demand, retries errors and renders th
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[1], { path: '/flashcards/examples', method: 'POST', word: '碗', pinyin: 'wǎn', definition: 'cái bát', level: 3 });
   assert.equal(retry.style.display, 'none');
+  assert.equal(loading.hidden, true);
+  assert.equal(status.textContent, '');
   assert.equal(list.rows.length, 2);
   list.rows.forEach((row, index) => {
     assert.equal(row.querySelector('[data-sentence-cn]').textContent, examples[index].sentence_cn);
