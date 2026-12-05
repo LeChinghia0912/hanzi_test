@@ -5,6 +5,9 @@ window.HoaNguAccount = {
       method, credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
       ...(data ? { body: JSON.stringify(data) } : {}),
+    }).catch(error => {
+      error.retryable = error.name === 'TypeError';
+      throw error;
     });
     if (response.status === 401 || response.status === 419) {
       location.assign('/login');
@@ -12,7 +15,9 @@ window.HoaNguAccount = {
     }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new Error(Object.values(body.errors || {}).flat()[0] || 'Không thể lưu dữ liệu. Vui lòng thử lại.');
+      const error = new Error(Object.values(body.errors || {}).flat()[0] || 'Không thể lưu dữ liệu. Vui lòng thử lại.');
+      error.retryable = body.retryable !== false && [408, 500, 502, 503, 504].includes(response.status);
+      throw error;
     }
     return response.json();
   },

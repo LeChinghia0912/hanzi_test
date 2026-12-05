@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Services\DictionarySearchService;
@@ -35,9 +38,11 @@ class DictionaryController extends Controller
             'def_lang' => $request->input('def_lang', 'vi'),
         ]);
 
-        $response = Http::acceptJson()
-            ->timeout(8)
-            ->get(self::API_BASE . '/lookup', $params);
+        try {
+            $response = $this->lookupRemote($params);
+        } catch (ConnectionException $exception) {
+            return response()->json(['message' => 'Dịch vụ từ điển tạm thời lỗi'], 502);
+        }
 
         if ($response->status() === 404) {
             return response()->json($response->json(), 404);
@@ -51,6 +56,19 @@ class DictionaryController extends Controller
         }
 
         return response()->json($response->json());
+    }
+
+    private function lookupRemote(array $params): Response
+    {
+        try {
+            return Http::acceptJson()->withOptions(['connect_timeout' => 2])->timeout(8)
+                ->retry(2, 250, fn ($exception) => $exception instanceof ConnectionException
+                    || ($exception instanceof RequestException
+                        && ($exception->response->serverError() || $exception->response->status() === 408)))
+                ->get(self::API_BASE . '/lookup', $params);
+        } catch (RequestException $exception) {
+            return $exception->response;
+        }
     }
 
     /**
@@ -135,7 +153,12 @@ class DictionaryController extends Controller
      */
     public function index(Request $request)
     {
-        $request->validate(['word' => 'nullable|string|max:100', 'page' => 'nullable|integer|min:1', 'direction' => 'nullable|in:zh-vi,vi-zh']);
+        $request->validate([
+            'word' => 'nullable|string|max:100',
+            'page' => 'nullable|integer|min:1',
+            'direction' => 'nullable|in:zh-vi,vi-zh',
+            'detail' => 'sometimes|boolean',
+        ]);
         $word = trim((string) $request->input('word', ''));
         $direction = $request->input('direction') ?? (preg_match('/\p{Latin}/u', $word) && !preg_match('/\p{Han}/u', $word) ? 'vi-zh' : 'zh-vi');
         $data = null;
@@ -154,7 +177,7 @@ class DictionaryController extends Controller
         if (!empty($word)) {
             $word = trim($word);
             // 1. Kiểm tra CSDL nội bộ trước (Local-First)
-            $localWord = \App\Models\Word::with(['meanings', 'examples', 'pronunciations', 'relations'])
+            $localWord = \App\Models\Word::with(['meanings.examples', 'pronunciations', 'relations'])
                 ->where('simplified', $word)
                 ->orWhere('traditional', $word)
                 ->first();
@@ -162,12 +185,9 @@ class DictionaryController extends Controller
             $dictionary = app(DictionarySearchService::class);
             $search = $dictionary->query($word);
             if ($localWord) {
-                $search->where('id', '<>', $localWord->id);
-            }
-            $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
-
-            if ($localWord) {
-                $related = $matches->getCollection()->take(8);
+                $matches = $search->where('id', '<>', $localWord->id)->with('meanings')
+                    ->forPage((int) $request->input('page', 1), 24)->limit(8)->get();
+                $related = $matches;
                 if ($related->count() + $localWord->relations->count() < 5) {
                     $related = $related->concat($dictionary->relatedMeanings($localWord, $related->pluck('simplified')));
                 }
@@ -214,19 +234,20 @@ class DictionaryController extends Controller
                 return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
             }
 
-            if ($matches->total() > 0) {
-                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+            if (! $request->boolean('detail')) {
+                $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
+                if ($matches->total() > 0) {
+                    return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+                }
             }
 
             // 2. Nếu local chưa có, gọi API ngoài
             try {
-                $response = Http::acceptJson()
-                    ->timeout(8)
-                    ->get(self::API_BASE . '/lookup', [
-                        'word' => $word,
-                        'lang' => $request->query('lang', 'zh'),
-                        'def_lang' => $request->query('def_lang', 'vi'),
-                    ]);
+                $response = $this->lookupRemote([
+                    'word' => $word,
+                    'lang' => $request->query('lang', 'zh'),
+                    'def_lang' => $request->query('def_lang', 'vi'),
+                ]);
 
                 if ($response->status() === 200) {
                     $data = $response->json();
@@ -252,7 +273,7 @@ class DictionaryController extends Controller
      */
     public function show($word, Request $request)
     {
-        $request->merge(['word' => $word]);
+        $request->merge(['word' => $word, 'detail' => true]);
         return $this->index($request);
     }
 

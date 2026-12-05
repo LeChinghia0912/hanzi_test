@@ -46,7 +46,8 @@ class VocabularyExampleTest extends TestCase
             ->push(['candidates' => [['finishReason' => 'MAX_TOKENS']]])
             ->push($this->completedResponse())]);
 
-        $this->postJson(self::ENDPOINT, self::WORD)->assertStatus(502)->assertDontSee('private upstream error');
+        $this->postJson(self::ENDPOINT, self::WORD)->assertStatus(502)
+            ->assertJsonPath('retryable', true)->assertDontSee('private upstream error');
         $this->postJson(self::ENDPOINT, self::WORD)->assertStatus(502);
         $this->postJson(self::ENDPOINT, self::WORD)->assertOk();
         Http::assertSentCount(3);
@@ -61,7 +62,7 @@ class VocabularyExampleTest extends TestCase
         $this->postJson(self::ENDPOINT, ['word' => 'invalid', 'level' => 1])->assertJsonValidationErrors('word');
 
         config(['services.gemini.key' => null]);
-        $this->postJson(self::ENDPOINT, self::WORD)->assertStatus(503);
+        $this->postJson(self::ENDPOINT, self::WORD)->assertStatus(503)->assertJsonPath('retryable', false);
         Http::assertNothingSent();
     }
 
@@ -75,6 +76,7 @@ class VocabularyExampleTest extends TestCase
 
         $this->postJson(self::ENDPOINT, self::WORD)
             ->assertStatus(503)
+            ->assertJsonPath('retryable', false)
             ->assertJsonPath('errors.examples.0', 'Tính năng ví dụ AI đang tạm dừng vì Gemini đã đạt giới hạn sử dụng.')
             ->assertDontSee('private upstream quota details');
     }
@@ -126,6 +128,26 @@ class VocabularyExampleTest extends TestCase
         $this->postJson('/dictionary/translation', ['word' => '简单', 'direction' => 'invalid'])
             ->assertJsonValidationErrors('direction');
         Http::assertSentCount(3);
+    }
+
+    public function test_chinese_translation_can_return_the_shared_word_details_with_examples(): void
+    {
+        $this->signIn();
+        Http::fake([self::GEMINI_URL => Http::response($this->completedResponse([
+            'translations' => [['hanzi' => '联络', 'pinyin' => 'liánluò', 'meaning_vi' => 'liên lạc <em>']],
+        ]))]);
+
+        $html = $this->postJson('/dictionary/translation', [
+            'word' => '联络', 'direction' => 'zh-vi', 'include_details' => true,
+        ])->assertOk()->json('details_html');
+
+        $this->assertStringContainsString('class="word-hero-card"', $html);
+        $this->assertStringContainsString('liánluò', $html);
+        $this->assertStringContainsString('liên lạc &lt;em&gt;', $html);
+        $this->assertStringContainsString('data-ai-explanation="/dictionary/explanation"', $html);
+        $this->assertStringContainsString('data-ai-examples="/flashcards/examples"', $html);
+        $this->assertStringContainsString('data-related-url="/dictionary/related-words"', $html);
+        Http::assertSentCount(1);
     }
 
     private function signIn(): void

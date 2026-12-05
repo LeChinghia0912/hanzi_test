@@ -41,6 +41,49 @@ class DictionarySearchTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_dictionary_page_retries_temporary_remote_lookup_errors_once()
+    {
+        Http::fake(['https://dict.minhqnd.com/api/v1/lookup*' => Http::sequence()
+            ->pushStatus(503)
+            ->pushStatus(404)]);
+
+        $this->get('/dictionary?word='.urlencode('龘靐龘靐龘靐'))
+            ->assertOk()
+            ->assertViewHas('error', null)
+            ->assertViewHas('data', fn ($data) => $data['exists'] === false);
+        Http::assertSentCount(2);
+    }
+
+    public function test_lookup_api_returns_not_found_without_retrying()
+    {
+        Http::fake(['https://dict.minhqnd.com/api/v1/lookup*' => Http::sequence()
+            ->push(['exists' => false], 404)]);
+
+        $this->getJson('/api/v1/lookup?word='.urlencode('龘靐龘靐龘靐'))
+            ->assertNotFound()
+            ->assertExactJson(['exists' => false]);
+        Http::assertSentCount(1);
+    }
+
+    public function test_signed_in_chinese_lookup_offers_fallback_details_when_the_dictionary_api_fails()
+    {
+        Http::fake(['https://dict.minhqnd.com/api/v1/lookup*' => Http::response([], 503)]);
+        $word = '龘靐龘靐龘靐';
+        Word::create(['simplified' => $word.'词']);
+
+        $this->actingAs((new \App\Models\User())->forceFill(['id' => 0]));
+        $this->get(route('dictionary.index', ['word' => $word]))
+            ->assertOk()->assertSee($word.'词');
+        Http::assertNothingSent();
+
+        $this->get(route('dictionary.index', ['word' => $word, 'detail' => 1]))
+            ->assertOk()
+            ->assertSee('data-translation-details hidden', false)
+            ->assertDontSee($word.'词')
+            ->assertDontSee('Không thể tra cứu');
+        Http::assertSentCount(2);
+    }
+
     public function test_dictionary_detail_shows_related_words_with_shared_meanings()
     {
         Http::fake();
@@ -77,7 +120,10 @@ class DictionarySearchTest extends TestCase
 
         $this->actingAs((new \App\Models\User())->forceFill(['id' => 0]));
         $this->get('/dictionary?direction=vi-zh&word='.urlencode('không có mục kiểm thử 4193'))
-            ->assertOk()->assertSee('data-dictionary-translation=');
+            ->assertOk()
+            ->assertSee('data-dictionary-translation="/dictionary/translation"', false)
+            ->assertSee('data-lookup-url="/dictionary"', false)
+            ->assertSee('<a class="card card-hover dictionary-match">', false);
         Http::assertNothingSent();
     }
 }
