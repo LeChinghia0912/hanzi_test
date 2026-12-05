@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Word;
+use App\Services\DictionaryCrawlerService;
 use App\Services\DictionarySearchService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Http;
@@ -63,6 +64,35 @@ class DictionarySearchTest extends TestCase
             ->assertNotFound()
             ->assertExactJson(['exists' => false]);
         Http::assertSentCount(1);
+    }
+
+    public function test_remote_entries_are_saved_and_crawler_refresh_keeps_saved_examples()
+    {
+        $hanzi = '试存丁';
+        Http::fake(['https://dict.minhqnd.com/api/v1/lookup*' => Http::response([
+            'exists' => true,
+            'word' => $hanzi,
+            'results' => [[
+                'lang_code' => 'zh',
+                'pinyin' => 'shìcún dīng',
+                'meanings' => [['definition' => 'mục nhập tự động']],
+            ]],
+        ])]);
+
+        $this->get(route('dictionary.index', ['word' => $hanzi]))->assertOk()->assertSee('mục nhập tự động');
+        $word = Word::where('simplified', $hanzi)->firstOrFail();
+        $this->assertSame('dictionary_api', $word->source);
+        $word->examples()->create([
+            'source' => 'gemini', 'sentence_cn' => '我看了试存丁。', 'sentence_pinyin' => 'Wǒ kàn le shìcún dīng.',
+            'sentence_vi' => 'Tôi đã xem mục nhập tự động.',
+        ]);
+        $this->getJson('/api/v1/lookup?word='.urlencode($hanzi))->assertOk()
+            ->assertJsonPath('results.0.examples.0.sentence_vi', 'Tôi đã xem mục nhập tự động.');
+        Http::assertSentCount(1);
+
+        $this->assertNotNull(app(DictionaryCrawlerService::class)->crawlAndSave($hanzi, false));
+        $this->assertSame(['gemini'], $word->examples()->pluck('source')->all());
+        Http::assertSentCount(2);
     }
 
     public function test_signed_in_chinese_lookup_offers_fallback_details_when_the_dictionary_api_fails()

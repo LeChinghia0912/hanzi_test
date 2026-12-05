@@ -18,6 +18,8 @@ class Example extends Model
         'sentence_pinyin',
         'sentence_vi',
         'audio_url',
+        'source',
+        'sentence_hash',
     ];
 
     public function word()

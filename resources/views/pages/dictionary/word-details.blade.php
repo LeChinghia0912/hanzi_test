@@ -2,9 +2,11 @@
   $allRelations = collect($data['results'])->pluck('relations')->collapse()->all();
   $relatedWords = collect($allRelations)->pluck('related_word')->filter()
     ->map(fn ($hanzi) => ['hanzi' => $hanzi, 'pinyin' => '', 'meaning_vi' => ''])
-    ->concat($data['related'] ?? [])->reject(fn ($entry) => $entry['hanzi'] === $data['word'])
+    ->concat($data['related'] ?? [])->concat($data['related_suggestions'] ?? [])
+    ->reject(fn ($entry) => $entry['hanzi'] === $data['word'])
     ->unique('hanzi')->take(8)->values();
-  $loadRelated = auth()->check() && $relatedWords->count() < 5 && preg_match('/\p{Han}/u', $data['word']);
+  $loadRelated = ($data['related_suggestions'] ?? null) === null
+    && auth()->check() && $relatedWords->count() < 5 && preg_match('/\p{Han}/u', $data['word']);
 @endphp
 <div class="dict-main">
     @foreach($data['results'] as $resultIdx => $result)
@@ -94,7 +96,7 @@
 
       <!-- Tabs Nav -->
       <div class="tabs-nav" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="tab-meanings{{ $tabSuffix }}">
+          <button type="button" class="tab-btn active" data-tab="tab-meanings{{ $tabSuffix }}" data-prefetch-examples>
           📖 Giải nghĩa chi tiết ({{ count($result['meanings'] ?? []) }})
         </button>
         <button type="button" class="tab-btn" data-tab="tab-examples{{ $tabSuffix }}">
@@ -158,7 +160,10 @@
           </div>
         @endif
 
-        @if(preg_match('/\p{Han}/u', $data['word']))
+        @if(!empty($result['explanation']))
+          <x-dictionary-explanation :word="$data['word']" :explanation="$result['explanation']"
+            :content-id="'word-explanation'.$tabSuffix" />
+        @elseif(preg_match('/\p{Han}/u', $data['word']))
           @auth
             <x-dictionary-explanation :word="$data['word']" :pinyin="$result['pinyin'] ?? ''"
               :definition="implode('; ', array_column($result['meanings'] ?? [], 'definition'))"
@@ -174,23 +179,15 @@
       <!-- TAB CONTENT 2: Examples -->
       <div id="tab-examples{{ $tabSuffix }}" class="tab-pane" style="display: none;">
         @php
-          $examples = array_filter($result['meanings'] ?? [], fn($m) => !empty($m['example']));
+          $examples = $result['examples'] ?? collect($result['meanings'] ?? [])
+            ->filter(fn ($meaning) => !empty($meaning['example']))
+            ->map(fn ($meaning) => [
+              'sentence_cn' => $meaning['example'], 'pinyin' => '', 'sentence_vi' => 'Ngữ cảnh: '.$meaning['definition'],
+            ])->all();
         @endphp
         @if(!empty($examples))
           @foreach($examples as $ex)
-            <div class="meaning-item">
-              <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem;">
-                <div>
-                  <div class="example-hanzi hanzi" style="font-size: 1.25rem; font-weight: 600; margin-bottom: 0.5rem;">
-                    {{ $ex['example'] }}
-                  </div>
-                  <div class="text-secondary" style="font-size: 0.95rem;">
-                    Ngữ cảnh: {{ $ex['definition'] }}
-                  </div>
-                </div>
-                <x-audio-button :word="$ex['example']" lang="zh" />
-              </div>
-            </div>
+            <x-dictionary-example :sentence="$ex['sentence_cn']" :pinyin="$ex['pinyin']" :translation="$ex['sentence_vi']" />
           @endforeach
         @elseif(preg_match('/\p{Han}/u', $data['word']))
           @auth
@@ -204,14 +201,7 @@
               <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
               <div data-example-list></div>
               <template>
-                <div class="meaning-item" style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; overflow-wrap:anywhere;">
-                  <div style="min-width:0;">
-                    <p class="example-hanzi hanzi" lang="zh" data-sentence-cn></p>
-                    <p class="text-secondary" data-sentence-pinyin></p>
-                    <p data-sentence-vi></p>
-                  </div>
-                  <x-audio-button word="" lang="zh" />
-                </div>
+                <x-dictionary-example />
               </template>
             </div>
           @else

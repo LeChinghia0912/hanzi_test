@@ -31,6 +31,8 @@ class Word extends Model
         'hsk_level' => 'integer',
         'frequency_rank' => 'integer',
         'is_verified' => 'boolean',
+        'dictionary_explanation' => 'array',
+        'related_suggestions' => 'array',
     ];
 
     /**
@@ -51,7 +53,7 @@ class Word extends Model
      */
     public function examples()
     {
-        return $this->hasMany(Example::class, 'word_id');
+        return $this->hasMany(Example::class, 'word_id')->orderBy('id');
     }
 
     /**

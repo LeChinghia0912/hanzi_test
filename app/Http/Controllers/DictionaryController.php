@@ -7,10 +7,18 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use App\Services\DictionaryEntryService;
 use App\Services\DictionarySearchService;
 
 class DictionaryController extends Controller
 {
+    private $entries;
+
+    public function __construct(DictionaryEntryService $entries)
+    {
+        $this->entries = $entries;
+    }
+
     /**
      * Base URL của API từ điển minhqnd/dictionary
      * @see https://dict.minhqnd.com
@@ -37,6 +45,11 @@ class DictionaryController extends Controller
             'lang' => $request->input('lang', 'zh'),
             'def_lang' => $request->input('def_lang', 'vi'),
         ]);
+        if ($this->isChineseVietnamese($params) && ($word = $this->entries->findWord($params['word']))) {
+            if ($word->meanings->contains(fn ($meaning) => filled($meaning->definition_vi))) {
+                return response()->json($this->entries->detail($word));
+            }
+        }
 
         try {
             $response = $this->lookupRemote($params);
@@ -55,7 +68,17 @@ class DictionaryController extends Controller
             ], 502);
         }
 
-        return response()->json($response->json());
+        $data = $response->json();
+        if ($this->isChineseVietnamese($params) && is_array($data)) {
+            $this->entries->saveRemoteLookup($params['word'], $data);
+        }
+
+        return response()->json($data);
+    }
+
+    private function isChineseVietnamese(array $params): bool
+    {
+        return ($params['lang'] ?? null) === 'zh' && ($params['def_lang'] ?? null) === 'vi';
     }
 
     private function lookupRemote(array $params): Response
@@ -167,7 +190,9 @@ class DictionaryController extends Controller
 
         if ($direction === 'vi-zh') {
             if ($word !== '') {
-                $matches = app(DictionarySearchService::class)->vietnameseQuery($word)
+                $linked = $this->entries->linkedWords($word, $direction);
+                $search = $linked->exists() ? $linked : app(DictionarySearchService::class)->vietnameseQuery($word);
+                $matches = $search
                     ->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
             }
 
@@ -175,66 +200,29 @@ class DictionaryController extends Controller
         }
 
         if (!empty($word)) {
-            $word = trim($word);
-            // 1. Kiểm tra CSDL nội bộ trước (Local-First)
-            $localWord = \App\Models\Word::with(['meanings.examples', 'pronunciations', 'relations'])
-                ->where('simplified', $word)
-                ->orWhere('traditional', $word)
-                ->first();
+            $localWord = $this->entries->findWord($word);
 
             $dictionary = app(DictionarySearchService::class);
             $search = $dictionary->query($word);
-            if ($localWord) {
+            if ($localWord && $localWord->meanings->contains(fn ($meaning) => filled($meaning->definition_vi))) {
+                $localWord->loadMissing('relations');
                 $matches = $search->where('id', '<>', $localWord->id)->with('meanings')
                     ->forPage((int) $request->input('page', 1), 24)->limit(8)->get();
                 $related = $matches;
                 if ($related->count() + $localWord->relations->count() < 5) {
                     $related = $related->concat($dictionary->relatedMeanings($localWord, $related->pluck('simplified')));
                 }
-                $data = [
-                    'exists' => true,
-                    'word' => $localWord->simplified,
-                    'related' => $related->take(8)->map(function ($word) {
-                        return [
-                            'hanzi' => $word->simplified,
-                            'pinyin' => $word->pinyin,
-                            'meaning_vi' => $word->meanings->pluck('definition_vi')->filter()->unique()->implode('; '),
-                        ];
-                    })->values()->all(),
-                    'results' => [
-                        [
-                            'lang_code' => 'zh',
-                            'lang_name' => 'Tiếng Trung Quốc',
-                            'pinyin' => $localWord->pinyin,
-                            'sino_vietnamese' => $localWord->sino_vietnamese,
-                            'hsk_level' => $localWord->hsk_level,
-                            'audio' => $localWord->audio_url ?: "/api/v1/tts?word=" . urlencode($localWord->simplified) . "&lang=zh",
-                            'meanings' => $localWord->meanings->map(function ($m) {
-                                return [
-                                    'pos' => $m->pos,
-                                    'definition' => $m->definition_vi,
-                                    'example' => $m->examples->first()->sentence_cn ?? null,
-                                ];
-                            })->toArray(),
-                            'pronunciations' => $localWord->pronunciations->map(function ($p) {
-                                return [
-                                    'ipa' => $p->ipa,
-                                    'region' => $p->region,
-                                ];
-                            })->toArray(),
-                            'relations' => $localWord->relations->map(function ($r) {
-                                return [
-                                    'related_word' => $r->related_word,
-                                    'relation_type' => $r->relation_type,
-                                ];
-                            })->toArray(),
-                        ]
-                    ]
-                ];
+                $data = $this->entries->detail($localWord, $related->take(8)->map(function ($word) {
+                    return [
+                        'hanzi' => $word->simplified,
+                        'pinyin' => $word->pinyin,
+                        'meaning_vi' => $word->meanings->pluck('definition_vi')->filter()->unique()->implode('; '),
+                    ];
+                })->values()->all());
                 return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
             }
 
-            if (! $request->boolean('detail')) {
+            if (!$localWord && !$request->boolean('detail')) {
                 $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
                 if ($matches->total() > 0) {
                     return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
@@ -243,14 +231,18 @@ class DictionaryController extends Controller
 
             // 2. Nếu local chưa có, gọi API ngoài
             try {
-                $response = $this->lookupRemote([
+                $params = [
                     'word' => $word,
                     'lang' => $request->query('lang', 'zh'),
                     'def_lang' => $request->query('def_lang', 'vi'),
-                ]);
+                ];
+                $response = $this->lookupRemote($params);
 
                 if ($response->status() === 200) {
                     $data = $response->json();
+                    if ($this->isChineseVietnamese($params) && is_array($data)) {
+                        $this->entries->saveRemoteLookup($word, $data);
+                    }
                 } elseif ($response->status() === 404) {
                     $data = [
                         'exists' => false,

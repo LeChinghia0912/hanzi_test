@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\DictionaryEntryService;
 use App\Services\VocabularyAiService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -9,14 +10,41 @@ use Illuminate\Http\Request;
 
 class VocabularyAiController extends Controller
 {
+    private $entries;
+
+    public function __construct(DictionaryEntryService $entries)
+    {
+        $this->entries = $entries;
+    }
+
     public function examples(Request $request, VocabularyAiService $service)
     {
-        return $this->generate($this->validateWord($request), [$service, 'examples'], 'examples', 'ví dụ');
+        $input = $this->validateWord($request);
+        $word = $this->entries->findWord($input['word']);
+        if ($word && ($examples = $this->entries->examples($word)) !== []) {
+            return response()->json(['examples' => $examples]);
+        }
+
+        return $this->generate($word ? $this->entries->context($word) : $input, function ($context) use ($service, $word) {
+            $examples = $service->examples($context);
+
+            return $word && $examples !== null ? $this->entries->saveExamples($word, $examples) : $examples;
+        }, 'examples', 'ví dụ');
     }
 
     public function explanation(Request $request, VocabularyAiService $service)
     {
-        return $this->generate($this->validateWord($request), [$service, 'explanation'], 'explanation', 'giải nghĩa');
+        $input = $this->validateWord($request);
+        $word = $this->entries->findWord($input['word']);
+        if ($word && $word->dictionary_explanation !== null) {
+            return response()->json(['explanation' => $word->dictionary_explanation]);
+        }
+
+        return $this->generate($word ? $this->entries->context($word) : $input, function ($context) use ($service, $word) {
+            $explanation = $service->explanation($context);
+
+            return $word && $explanation !== null ? $this->entries->remember($word, 'dictionary_explanation', $explanation) : $explanation;
+        }, 'explanation', 'giải nghĩa');
     }
 
     public function translation(Request $request, VocabularyAiService $service)
@@ -31,7 +59,19 @@ class VocabularyAiController extends Controller
             ? fn (array $translations) => $this->translationDetails($data['word'], $translations)
             : null;
 
-        return $this->generate($data, [$service, 'translation'], 'translations', 'tra cứu', $present);
+        $translations = $this->entries->translations($data['word'], $data['direction']);
+        if ($translations !== []) {
+            return response()->json($present ? $present($translations) : ['translations' => $translations]);
+        }
+
+        return $this->generate($data, function ($query) use ($service) {
+            $translations = $service->translation($query);
+            if ($translations !== null) {
+                $this->entries->saveTranslations($query['word'], $query['direction'], $translations);
+            }
+
+            return $translations;
+        }, 'translations', 'tra cứu', $present);
     }
 
     private function translationDetails(string $word, array $translations): array
@@ -41,25 +81,39 @@ class VocabularyAiController extends Controller
             return $payload;
         }
 
-        $payload['details_html'] = view('pages.dictionary.word-details', [
-            'data' => [
-                'word' => $word,
-                'results' => [[
-                    'pinyin' => $translations[0]['pinyin'],
-                    'meanings' => array_map(fn ($entry) => ['definition' => $entry['meaning_vi']], $translations),
-                ]],
-            ],
-        ])->render();
+        $entry = $this->entries->findWord($word);
+        if ($entry) {
+            $payload['details_html'] = view('pages.dictionary.word-details', [
+                'data' => $this->entries->detail($entry),
+            ])->render();
+        }
 
         return $payload;
     }
 
     public function relatedWords(Request $request, VocabularyAiService $service)
     {
-        $word = $this->validateWord($request);
+        $input = $this->validateWord($request);
         $known = $request->validate(['known_words' => 'array|max:4', 'known_words.*' => 'string|max:100|distinct']);
+        $excluded = $known['known_words'] ?? [];
+        $word = $this->entries->findWord($input['word']);
+        $present = fn (array $related) => ['related_words' => array_slice(array_values(array_filter(
+            $related, fn ($entry) => !in_array(trim($entry['hanzi']), $excluded, true)
+        )), 0, 8 - count($excluded))];
+        if ($word && $word->related_suggestions !== null) {
+            return response()->json($present($word->related_suggestions));
+        }
 
-        return $this->generate($word + $known, [$service, 'relatedWords'], 'related_words', 'tìm từ liên quan');
+        return $this->generate($word ? $this->entries->context($word) : $input + $known, function ($context) use ($service, $word) {
+            $related = $service->relatedWords($context);
+            if (!$word || $related === null) {
+                return $related;
+            }
+            $related = array_values(array_filter($related, fn ($entry) => !in_array(trim($entry['hanzi']),
+                [$word->simplified, $word->traditional], true)));
+
+            return $this->entries->remember($word, 'related_suggestions', $related);
+        }, 'related_words', 'tìm từ liên quan', $present);
     }
 
     private function validateWord(Request $request): array

@@ -22,7 +22,8 @@ class VocabularyAiService
         ], function ($examples) use ($fields) {
             return is_array($examples) && count($examples) === 2
                 && $this->hasTextFields($examples[0] ?? null, $fields)
-                && $this->hasTextFields($examples[1] ?? null, $fields);
+                && $this->hasTextFields($examples[1] ?? null, $fields)
+                && trim($examples[0]['sentence_cn']) !== trim($examples[1]['sentence_cn']);
         });
     }
 
@@ -76,7 +77,8 @@ class VocabularyAiService
                 return false;
             }
             foreach ($entries as $entry) {
-                if (! $this->hasTextFields($entry, $fields) || ! preg_match('/\p{Han}/u', $entry['hanzi'])) {
+                if (! $this->hasTextFields($entry, $fields) || ! preg_match('/\p{Han}/u', $entry['hanzi'])
+                    || mb_strlen(trim($entry['hanzi'])) > 100 || preg_match('/[\p{Cc}<>]/u', $entry['hanzi'])) {
                     return false;
                 }
             }

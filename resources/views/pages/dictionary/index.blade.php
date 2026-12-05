@@ -263,8 +263,12 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.addEventListener('click', () => {
         tabButtons.forEach(button => button.classList.toggle('active', button === btn));
         tabPanes.forEach(pane => pane.style.display = pane === targetPane ? 'block' : 'none');
-        if (explanation && targetPane.contains(explanation) && !explanation.dataset.state) return loadExplanation(explanation);
-        if (examples && targetPane.contains(examples) && !examples.dataset.state) return loadExamples(examples);
+        const explanationLoad = explanation && targetPane.contains(explanation) && !explanation.dataset.state
+          ? loadExplanation(explanation) : undefined;
+        if (examples && !examples.dataset.state && ('prefetchExamples' in btn.dataset || targetPane.contains(examples))) {
+          return loadExamples(examples);
+        }
+        return explanationLoad;
       });
     });
     const initialTab = tabButtons.find(btn => window.location.hash === '#' + btn.dataset.tab)

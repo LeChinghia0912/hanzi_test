@@ -64,40 +64,47 @@ class DictionaryCrawlerService
             // 3. Thực hiện lưu vào database trong 1 Transaction
             return DB::transaction(function () use ($cleanWord, $data, $enqueueRelations) {
                 // Tạo hoặc cập nhật Word
-                $wordModel = Word::updateOrCreate(
+                $wordModel = Word::firstOrCreate(
                     ['simplified' => $cleanWord],
                     [
                         'source' => 'wiktionary',
                         'audio_url' => "/api/v1/tts?word=" . urlencode($cleanWord) . "&lang=zh",
                     ]
                 );
+                $wordModel = Word::lockForUpdate()->findOrFail($wordModel->id);
+                if (blank($wordModel->audio_url)) {
+                    $wordModel->update(['audio_url' => '/api/v1/tts?word='.urlencode($cleanWord).'&lang=zh']);
+                }
 
-                // Xóa dữ liệu cũ nếu đang crawl lại để cập nhật mới
-                $wordModel->meanings()->delete();
+                // Chỉ thay thế dữ liệu do crawler quản lý.
+                $wordModel->examples()->where('source', 'wiktionary')->delete();
+                $wordModel->meanings()->whereIn('source', ['wiktionary', 'Wiktionary'])->delete();
                 $wordModel->pronunciations()->delete();
                 $wordModel->relations()->delete();
-                $wordModel->examples()->delete();
 
                 foreach ($data['results'] as $result) {
                     // Lưu các tầng nghĩa (Meanings) và Ví dụ (Examples)
                     if (!empty($result['meanings'])) {
                         foreach ($result['meanings'] as $idx => $m) {
-                            $meaning = Meaning::create([
+                            $meaning = Meaning::firstOrCreate([
                                 'word_id' => $wordModel->id,
-                                'pos' => $m['pos'] ?? null,
                                 'definition_vi' => $m['definition'] ?? '',
+                            ], [
+                                'pos' => $m['pos'] ?? null,
                                 'order_num' => $idx + 1,
-                                'source' => $m['source'] ?? 'Wiktionary',
+                                'source' => 'wiktionary',
                             ]);
 
                             // Nếu có ví dụ đi kèm nghĩa
                             if (!empty($m['example'])) {
-                                Example::create([
+                                Example::firstOrCreate([
                                     'word_id' => $wordModel->id,
-                                    'meaning_id' => $meaning->id,
                                     'sentence_cn' => $m['example'],
+                                ], [
+                                    'meaning_id' => $meaning->id,
                                     'sentence_vi' => $m['definition'] ?? '',
                                     'audio_url' => "/api/v1/tts?word=" . urlencode($m['example']) . "&lang=zh",
+                                    'source' => 'wiktionary',
                                 ]);
                             }
                         }

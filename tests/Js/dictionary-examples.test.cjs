@@ -51,7 +51,7 @@ test('a missing Vietnamese term renders a dictionary link for each suggested tra
   });
 });
 
-test('a Chinese fallback initializes the shared details and loads examples when selected', async () => {
+test('a Chinese fallback preloads examples from the meanings tab and reuses the in-flight result', async () => {
   const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
     .split('<script>')[1].split('</script>')[0];
   const button = { style: {}, addEventListener() {} };
@@ -84,6 +84,7 @@ test('a Chinese fallback initializes the shared details and loads examples when 
     addEventListener(_, handler) { this.click = handler; },
   });
   const meaningTab = makeTab('tab-meanings', true);
+  meaningTab.dataset.prefetchExamples = '';
   const exampleTab = makeTab('tab-examples', false);
   const result = {
     querySelectorAll: selector => selector === '.tab-btn' ? [meaningTab, exampleTab] : [meaningPane, examplePane],
@@ -100,6 +101,7 @@ test('a Chinese fallback initializes the shared details and loads examples when 
     })[selector],
   };
   const requests = [];
+  let finishExamples;
   vm.runInNewContext(source, {
     document: {
       querySelectorAll: selector => selector === '[data-dictionary-translation]' ? [panel] : [],
@@ -114,7 +116,7 @@ test('a Chinese fallback initializes the shared details and loads examples when 
       if (path === '/dictionary/explanation') {
         return { explanation: { meaning: 'Liên lạc', usage: 'Dùng khi giữ liên lạc với ai đó.' } };
       }
-      return { examples: [{ sentence_cn: '请跟我联络。', pinyin: 'Qǐng gēn wǒ liánluò.', sentence_vi: 'Hãy liên lạc với tôi.' }] };
+      return new Promise(resolve => { finishExamples = resolve; });
     } } },
   });
 
@@ -123,13 +125,18 @@ test('a Chinese fallback initializes the shared details and loads examples when 
   assert.deepEqual(requests, [
     { path: '/dictionary/translation', word: '联络', direction: 'zh-vi', include_details: true },
     { path: '/dictionary/explanation', ...context, level: 0 },
+    { path: '/flashcards/examples', ...context, level: 0 },
   ]);
+  assert.equal(meaningPane.style.display, 'block');
+  assert.equal(examplePane.style.display, 'none');
   assert.equal(explanationContent.hidden, false);
   assert.equal(usageText.textContent, 'Dùng khi giữ liên lạc với ai đó.');
   await exampleTab.click();
+  assert.equal(requests.length, 3);
+  finishExamples({ examples: [{ sentence_cn: '请跟我联络。', pinyin: 'Qǐng gēn wǒ liánluò.', sentence_vi: 'Hãy liên lạc với tôi.' }] });
+  await new Promise(resolve => setImmediate(resolve));
   await exampleTab.click();
   assert.equal(requests.length, 3);
-  assert.deepEqual(requests[2], { path: '/flashcards/examples', ...context, level: 0 });
   assert.equal(exampleList.rows.length, 1);
   assert.equal(exampleFields['[data-sentence-cn]'].textContent, '请跟我联络。');
   assert.equal(exampleFields['[data-sentence-pinyin]'].textContent, 'Qǐng gēn wǒ liánluò.');
