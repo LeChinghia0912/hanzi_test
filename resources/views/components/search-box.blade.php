@@ -4,10 +4,20 @@
   'size' => 'lg',
   'action' => url('/dictionary'),
   'showPills' => false,
-  'reference' => false
+  'reference' => false,
+  'direction' => null
 ])
 
 <form action="{{ $action }}" method="GET" class="search-form {{ $reference ? 'reference-search-form' : '' }}">
+  @if($direction !== null)
+    <div class="dictionary-direction">
+      <label for="dictionary-direction">Ngôn ngữ</label>
+      <select id="dictionary-direction" name="direction">
+        <option value="zh-vi" {{ $direction === 'zh-vi' ? 'selected' : '' }}>Trung → Việt</option>
+        <option value="vi-zh" {{ $direction === 'vi-zh' ? 'selected' : '' }}>Việt → Trung</option>
+      </select>
+    </div>
+  @endif
   <div class="search-wrapper">
     <div class="search-box {{ $size === 'lg' ? 'search-box-lg' : '' }}">
       <button type="submit" class="search-icon-box" aria-label="Tìm kiếm">

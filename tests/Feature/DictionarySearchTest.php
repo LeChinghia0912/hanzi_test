@@ -41,6 +41,19 @@ class DictionarySearchTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_dictionary_detail_shows_related_words_with_shared_meanings()
+    {
+        Http::fake();
+        $target = Word::create(['simplified' => '例测甲']);
+        $synonym = Word::create(['simplified' => '例测乙']);
+        $target->meanings()->create(['definition_vi' => 'cách diễn đạt thử nghiệm; lời giải thích thử nghiệm']);
+        $synonym->meanings()->create(['definition_vi' => 'lời giải thích thử nghiệm']);
+
+        $this->get('/dictionary?word='.urlencode($target->simplified))
+            ->assertOk()->assertSee('Các từ liên quan')->assertSee($synonym->simplified)->assertDontSee('từ có chứa');
+        Http::assertNothingSent();
+    }
+
     public function test_wildcards_are_literal_and_traditional_characters_are_searchable()
     {
         Word::create(['simplified' => '测试读词', 'traditional' => '測試讀詞']);
@@ -48,5 +61,23 @@ class DictionarySearchTest extends TestCase
         $this->assertSame(0, app(DictionarySearchService::class)->query('%_!')->count());
         $this->getJson('/api/v1/suggest?q=')->assertExactJson(['suggestions' => []]);
         $this->getJson('/dictionary?word[]=x')->assertStatus(422);
+    }
+
+    public function test_vietnamese_search_prioritizes_exact_meanings_and_only_uses_fallback_when_missing()
+    {
+        Http::fake();
+        $partial = Word::firstOrCreate(['simplified' => '试验短语甲']);
+        $exact = Word::firstOrCreate(['simplified' => '试验短语乙']);
+        $partial->meanings()->create(['definition_vi' => 'rất giản dị thử nghiệm']);
+        $exact->meanings()->create(['definition_vi' => 'giản dị thử nghiệm']);
+
+        $response = $this->get('/dictionary?direction=vi-zh&word='.urlencode('giản dị thử nghiệm'));
+        $response->assertOk()->assertSee('试验短语乙')->assertSee('试验短语甲')->assertDontSee('data-dictionary-translation=');
+        $this->assertSame('试验短语乙', $response->viewData('matches')->first()->simplified);
+
+        $this->actingAs((new \App\Models\User())->forceFill(['id' => 0]));
+        $this->get('/dictionary?direction=vi-zh&word='.urlencode('không có mục kiểm thử 4193'))
+            ->assertOk()->assertSee('data-dictionary-translation=');
+        Http::assertNothingSent();
     }
 }

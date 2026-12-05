@@ -108,6 +108,26 @@ class VocabularyExampleTest extends TestCase
         });
     }
 
+    public function test_translation_accepts_both_directions_and_an_empty_result(): void
+    {
+        $this->signIn();
+        $entry = ['hanzi' => '简单', 'pinyin' => 'jiǎndān', 'meaning_vi' => 'đơn giản'];
+        Http::fake([self::GEMINI_URL => Http::sequence()
+            ->push($this->completedResponse(['translations' => [$entry]]))
+            ->push($this->completedResponse(['translations' => [$entry]]))
+            ->push($this->completedResponse(['translations' => []]))]);
+
+        $this->postJson('/dictionary/translation', ['word' => 'đơn giản', 'direction' => 'vi-zh'])
+            ->assertOk()->assertExactJson(['translations' => [$entry]]);
+        $this->postJson('/dictionary/translation', ['word' => '简单', 'direction' => 'zh-vi'])
+            ->assertOk()->assertExactJson(['translations' => [$entry]]);
+        $this->postJson('/dictionary/translation', ['word' => 'abcxyz', 'direction' => 'vi-zh'])
+            ->assertOk()->assertExactJson(['translations' => []]);
+        $this->postJson('/dictionary/translation', ['word' => '简单', 'direction' => 'invalid'])
+            ->assertJsonValidationErrors('direction');
+        Http::assertSentCount(3);
+    }
+
     private function signIn(): void
     {
         $this->actingAs(new User(['id' => 1]));

@@ -10,7 +10,8 @@
       <h1>
         Từ Điển <span class="text-primary">Trung — Việt</span>
       </h1>
-      <x-search-box :value="$word ?? ''" :size="empty($word) ? 'lg' : 'sm'" placeholder="Nhập chữ Hán cần tra (vd: 你好, 学习, 朋友)..." />
+      <x-search-box :value="$word ?? ''" :size="empty($word) ? 'lg' : 'sm'" :direction="$direction"
+        :placeholder="$direction === 'vi-zh' ? 'Nhập từ tiếng Việt, ví dụ: đơn giản…' : 'Nhập chữ Hán, ví dụ: 学习…'" />
     </div>
   </div>
 </div>
@@ -31,7 +32,7 @@
       <div>
         <div class="card" style="padding: clamp(1.25rem, 3vw, 2.5rem); text-align: center;">
           <div style="font-size: 3.5rem; margin-bottom: 1rem;">📖</div>
-          <h2 style="font-size: 1.5rem; margin-bottom: 0.75rem;">Nhập chữ Hán vào ô tìm kiếm để bắt đầu tra từ</h2>
+          <h2 style="font-size: 1.5rem; margin-bottom: 0.75rem;">Tra từ tiếng Trung hoặc tiếng Việt</h2>
           <p class="text-secondary" style="max-width: 520px; margin: 0 auto 1.5rem;">
             Hệ thống hỗ trợ tra cứu chữ Hán giản thể và phồn thể, phân tích giải nghĩa chi tiết bằng tiếng Việt, phiên âm quốc tế IPA và phát âm audio thực tế.
           </p>
@@ -69,23 +70,37 @@
       </div>
     </div>
 
-  @elseif(isset($data) && empty($data['exists']))
-    <!-- 404 STATE: Word not found in API -->
-    <div class="state-box" style="margin: 2rem auto; max-width: 650px;">
-      <div class="state-box-icon">🔍</div>
-      <h2 style="font-size: 1.5rem; margin-bottom: 0.5rem;">Không tìm thấy mục từ "{{ $word }}"</h2>
-      <p class="text-secondary" style="margin-bottom: 1.5rem; max-width: 480px;">
-        Từ này hiện chưa có dữ liệu trong kho từ điển. Vui lòng kiểm tra lại chính tả hoặc thử các từ đồng nghĩa khác.
-      </p>
-      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center;">
-        <a href="{{ url('/dictionary') }}" class="btn btn-secondary btn-sm">Tra từ khác</a>
-        <a href="{{ url('/dictionary?word=' . urlencode('你好')) }}" class="btn btn-primary btn-sm">Thử từ "你好"</a>
+  @elseif(empty($data['results']) && (!$matches || $matches->total() === 0))
+    @auth
+      <section data-dictionary-translation="{{ route('vocabulary.translation', [], false) }}"
+               data-word="{{ $word }}" data-direction="{{ $direction }}">
+        <p class="text-secondary" role="status">Đang tra cứu bản dịch…</p>
+        <div class="skeleton" data-loading aria-hidden="true" style="height:1rem; width:65%; margin-top:.5rem;"></div>
+        <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
+        <div class="dictionary-match-grid" data-translation-results></div>
+        <template>
+          <div class="card dictionary-match">
+            <strong class="hanzi" lang="zh" data-hanzi></strong>
+            <span class="text-secondary" data-pinyin></span>
+            <p data-meaning></p>
+          </div>
+        </template>
+      </section>
+    @else
+      <div class="state-box">
+        <p class="text-secondary">Chưa tìm thấy “{{ $word }}” trong từ điển. Đăng nhập để xem bản dịch gợi ý.</p>
+        <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri()]) }}">Đăng nhập</a>
       </div>
-    </div>
+    @endauth
 
   @elseif(isset($data) && !empty($data['results']))
     @php
       $allRelations = collect($data['results'])->pluck('relations')->collapse()->all();
+      $relatedWords = collect($allRelations)->pluck('related_word')->filter()
+        ->map(fn ($hanzi) => ['hanzi' => $hanzi, 'pinyin' => '', 'meaning_vi' => ''])
+        ->concat($data['related'] ?? [])->reject(fn ($entry) => $entry['hanzi'] === $data['word'])
+        ->unique('hanzi')->take(8)->values();
+      $loadRelated = auth()->check() && $relatedWords->count() < 5 && preg_match('/\p{Han}/u', $data['word']);
     @endphp
     <div class="dict-main">
         @foreach($data['results'] as $resultIdx => $result)
@@ -339,11 +354,45 @@
           </section>
         @endforeach
     </div>
+
+    @if($relatedWords->isNotEmpty() || $loadRelated)
+      <section class="dictionary-matches" aria-labelledby="dictionary-related-title"
+        @if($loadRelated)
+          data-related-url="{{ route('vocabulary.related', [], false) }}"
+          data-lookup-url="{{ route('dictionary.index', [], false) }}"
+          data-word="{{ $data['word'] }}"
+          data-pinyin="{{ mb_substr($data['results'][0]['pinyin'] ?? '', 0, 255) }}"
+          data-definition="{{ mb_substr(implode('; ', array_column($data['results'][0]['meanings'] ?? [], 'definition')), 0, 500) }}"
+          data-level="{{ max(0, min(6, (int) ($data['results'][0]['hsk_level'] ?? 0))) }}"
+        @endif>
+        <h2 id="dictionary-related-title">Các từ liên quan</h2>
+        <div class="dictionary-match-grid" data-related-list>
+          @foreach($relatedWords as $entry)
+            <a href="{{ route('dictionary.index', ['word' => $entry['hanzi']]) }}" class="card card-hover dictionary-match" data-related-word="{{ $entry['hanzi'] }}">
+              <span class="hanzi" lang="zh">{{ $entry['hanzi'] }}</span>
+              <span class="text-secondary">{{ $entry['pinyin'] }}</span>
+              <div class="text-secondary">{{ $entry['meaning_vi'] }}</div>
+            </a>
+          @endforeach
+        </div>
+        @if($loadRelated)
+          <p class="text-secondary" role="status">Đang tìm thêm từ liên quan…</p>
+          <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
+          <template>
+            <a class="card card-hover dictionary-match" data-related-word>
+              <span class="hanzi" lang="zh" data-hanzi></span>
+              <span class="text-secondary" data-pinyin></span>
+              <div class="text-secondary" data-meaning></div>
+            </a>
+          </template>
+        @endif
+      </section>
+    @endif
   @endif
 
-  @if($matches && $matches->total() > 0)
-    <section class="dictionary-matches" aria-label="Các từ chứa chữ tìm kiếm">
-      <h2>{{ $matches->total() }} từ có chứa “{{ $word }}”</h2>
+  @if(empty($data['results']) && $matches && $matches->total() > 0)
+    <section class="dictionary-matches" aria-label="Kết quả tra từ">
+      <h2>{{ $matches->total() }} {{ $direction === 'vi-zh' ? 'từ tiếng Trung có nghĩa khớp với' : 'từ có chứa' }} “{{ $word }}”</h2>
       <div class="dictionary-match-grid">
         @foreach($matches as $match)
           <a href="{{ url('/dictionary?word=' . urlencode($match->simplified)) }}" class="card card-hover dictionary-match">
@@ -371,6 +420,77 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-related-url]').forEach(panel => {
+    const { relatedUrl, lookupUrl, word, pinyin, definition, level } = panel.dataset;
+    const list = panel.querySelector('[data-related-list]');
+    const status = panel.querySelector('[role="status"]');
+    const retry = panel.querySelector('button');
+    const template = panel.querySelector('template');
+    const knownWords = Array.from(list.querySelectorAll('[data-related-word]'), item => item.dataset.relatedWord);
+
+    const load = async () => {
+      retry.style.display = 'none';
+      status.textContent = 'Đang tìm thêm từ liên quan…';
+      try {
+        const { related_words } = await window.HoaNguAccount.request(relatedUrl, 'POST', {
+          word, pinyin, definition, level: Number(level), known_words: knownWords,
+        });
+        const seen = new Set([word, ...knownWords]);
+        related_words.forEach(entry => {
+          const hanzi = entry.hanzi.trim();
+          if (seen.has(hanzi) || seen.size >= 9) return;
+          seen.add(hanzi);
+          const row = template.content.cloneNode(true);
+          const link = row.querySelector('a');
+          link.href = `${lookupUrl}?word=${encodeURIComponent(hanzi)}`;
+          row.querySelector('[data-hanzi]').textContent = hanzi;
+          row.querySelector('[data-pinyin]').textContent = entry.pinyin;
+          row.querySelector('[data-meaning]').textContent = entry.meaning_vi;
+          list.appendChild(row);
+        });
+        status.textContent = seen.size > 1 ? '' : 'Chưa tìm thấy từ liên quan.';
+      } catch (error) {
+        status.textContent = 'Chưa tải được thêm từ liên quan.';
+        retry.style.display = '';
+      }
+    };
+    retry.addEventListener('click', load);
+    load();
+  });
+
+  document.querySelectorAll('[data-dictionary-translation]').forEach(panel => {
+    const { dictionaryTranslation, word, direction } = panel.dataset;
+    const status = panel.querySelector('[role="status"]');
+    const loading = panel.querySelector('[data-loading]');
+    const retry = panel.querySelector('button');
+    const list = panel.querySelector('[data-translation-results]');
+    const template = panel.querySelector('template');
+    const load = async () => {
+      retry.style.display = 'none';
+      loading.hidden = false;
+      status.textContent = 'Đang tra cứu bản dịch…';
+      try {
+        const { translations } = await window.HoaNguAccount.request(dictionaryTranslation, 'POST', { word, direction });
+        list.replaceChildren(...translations.map(({ hanzi, pinyin, meaning_vi }) => {
+          const row = template.content.cloneNode(true);
+          row.querySelector('[data-hanzi]').textContent = hanzi;
+          row.querySelector('[data-pinyin]').textContent = pinyin;
+          row.querySelector('[data-meaning]').textContent = meaning_vi;
+          return row;
+        }));
+        status.textContent = translations.length ? 'Bản dịch gợi ý' : 'Chưa tìm được bản dịch phù hợp. Hãy kiểm tra từ khóa.';
+      } catch (error) {
+        status.textContent = error.message.startsWith('Tính năng tra cứu AI ')
+          ? error.message.replace(' AI ', ' ') : 'Chưa tải được bản dịch. Vui lòng thử lại.';
+        retry.style.display = '';
+      } finally {
+        loading.hidden = true;
+      }
+    };
+    retry.addEventListener('click', load);
+    load();
+  });
+
   const loadExplanation = async panel => {
     const { aiExplanation, word, pinyin, definition, level, state } = panel.dataset;
     if (state === 'loading' || state === 'loaded') return;

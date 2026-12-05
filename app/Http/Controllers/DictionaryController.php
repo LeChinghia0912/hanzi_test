@@ -135,11 +135,21 @@ class DictionaryController extends Controller
      */
     public function index(Request $request)
     {
-        $request->validate(['word' => 'nullable|string|max:100', 'page' => 'nullable|integer|min:1']);
+        $request->validate(['word' => 'nullable|string|max:100', 'page' => 'nullable|integer|min:1', 'direction' => 'nullable|in:zh-vi,vi-zh']);
         $word = trim((string) $request->input('word', ''));
+        $direction = $request->input('direction') ?? (preg_match('/\p{Latin}/u', $word) && !preg_match('/\p{Han}/u', $word) ? 'vi-zh' : 'zh-vi');
         $data = null;
         $error = null;
         $matches = null;
+
+        if ($direction === 'vi-zh') {
+            if ($word !== '') {
+                $matches = app(DictionarySearchService::class)->vietnameseQuery($word)
+                    ->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
+            }
+
+            return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+        }
 
         if (!empty($word)) {
             $word = trim($word);
@@ -149,16 +159,28 @@ class DictionaryController extends Controller
                 ->orWhere('traditional', $word)
                 ->first();
 
-            $search = app(DictionarySearchService::class)->query($word);
+            $dictionary = app(DictionarySearchService::class);
+            $search = $dictionary->query($word);
             if ($localWord) {
                 $search->where('id', '<>', $localWord->id);
             }
             $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
 
             if ($localWord) {
+                $related = $matches->getCollection()->take(8);
+                if ($related->count() + $localWord->relations->count() < 5) {
+                    $related = $related->concat($dictionary->relatedMeanings($localWord, $related->pluck('simplified')));
+                }
                 $data = [
                     'exists' => true,
                     'word' => $localWord->simplified,
+                    'related' => $related->take(8)->map(function ($word) {
+                        return [
+                            'hanzi' => $word->simplified,
+                            'pinyin' => $word->pinyin,
+                            'meaning_vi' => $word->meanings->pluck('definition_vi')->filter()->unique()->implode('; '),
+                        ];
+                    })->values()->all(),
                     'results' => [
                         [
                             'lang_code' => 'zh',
@@ -189,11 +211,11 @@ class DictionaryController extends Controller
                         ]
                     ]
                 ];
-                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches'));
+                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
             }
 
             if ($matches->total() > 0) {
-                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches'));
+                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
             }
 
             // 2. Nếu local chưa có, gọi API ngoài
@@ -215,14 +237,14 @@ class DictionaryController extends Controller
                         'results' => []
                     ];
                 } else {
-                    $error = 'Dịch vụ từ điển tạm thời không phản hồi. Vui lòng thử lại sau.';
+                    $error = 'Dịch vụ từ điển tạm thời không phản hồi.';
                 }
             } catch (\Exception $e) {
-                $error = 'Không thể kết nối đến máy chủ từ điển: ' . $e->getMessage();
+                $error = 'Dịch vụ từ điển tạm thời không phản hồi.';
             }
         }
 
-        return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches'));
+        return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
     }
 
     /**

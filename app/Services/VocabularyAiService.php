@@ -14,7 +14,7 @@ class VocabularyAiService
             .'Use simplified Chinese by default and match the word’s script when needed. Match the HSK level when supplied and otherwise use simple language. '
             .'For each complete sentence, give accurate tone-marked pinyin and a natural Vietnamese translation.';
 
-        return $this->cachedGeneration($word, 'examples', $instructions, [
+        return $this->cachedGeneration($this->wordContext($word), 'examples', $instructions, [
             'type' => 'array',
             'minItems' => 2,
             'maxItems' => 2,
@@ -35,19 +35,70 @@ class VocabularyAiService
             .'If it is used as a measure word, explain what it counts. If no definition was supplied, focus on the most common everyday use. '
             .'Write each field as a short plain-text paragraph with no Markdown.';
 
-        return $this->cachedGeneration($word, 'explanation', $instructions, $this->textFields($fields),
+        return $this->cachedGeneration($this->wordContext($word), 'explanation', $instructions, $this->textFields($fields),
             fn ($explanation) => $this->hasTextFields($explanation, $fields));
     }
 
-    private function cachedGeneration(array $word, string $key, string $instructions, array $schema, callable $isValid): ?array
+    public function translation(array $query): ?array
     {
-        $model = config('services.gemini.model');
-        $input = json_encode([
+        $instructions = 'Translate the search term in the specified direction: zh-vi means Mandarin Chinese to Vietnamese, and vi-zh means Vietnamese to Mandarin Chinese. '
+            .'Return up to three distinct, natural dictionary results, most common first. Each result has simplified Chinese hanzi, tone-marked pinyin, and a concise Vietnamese meaning. '
+            .'For zh-vi, use the input word in simplified script. For vi-zh, use natural Chinese equivalents and clarify their senses in Vietnamese. '
+            .'For an unintelligible search term or a term in the wrong source language, return an empty array. Use plain text.';
+
+        return $this->wordEntries($query, 'translations', $instructions, 3);
+    }
+
+    public function relatedWords(array $word): ?array
+    {
+        $context = $this->wordContext($word);
+        $context['known_words'] = $word['known_words'] ?? [];
+        $limit = 8 - count($context['known_words']);
+        $instructions = "Suggest up to {$limit} common Mandarin words related to the target word and its supplied senses. "
+            .'Prefer useful compounds, near synonyms, or words in the same everyday context. '
+            .'Exclude the target word, every known word and script variants or duplicates of either. '
+            .'For each entry use simplified Chinese hanzi, tone-marked pinyin and a short Vietnamese meaning. '
+            .'Return fewer if there are insufficient clearly relevant terms.';
+
+        return $this->wordEntries($context, 'related_words', $instructions, $limit);
+    }
+
+    private function wordEntries(array $context, string $key, string $instructions, int $limit): ?array
+    {
+        $fields = ['hanzi', 'pinyin', 'meaning_vi'];
+
+        return $this->cachedGeneration($context, $key, $instructions, [
+            'type' => 'array',
+            'maxItems' => $limit,
+            'items' => $this->textFields($fields),
+        ], function ($entries) use ($fields, $limit) {
+            if (! is_array($entries) || array_values($entries) !== $entries || count($entries) > $limit) {
+                return false;
+            }
+            foreach ($entries as $entry) {
+                if (! $this->hasTextFields($entry, $fields) || ! preg_match('/\p{Han}/u', $entry['hanzi'])) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+    }
+
+    private function wordContext(array $word): array
+    {
+        return [
             'word' => $word['word'],
             'pinyin' => $word['pinyin'] ?? '',
             'meaning_vi' => mb_substr($word['definition'] ?? '', 0, 500),
             'hsk_level' => (int) $word['level'] ?: null,
-        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        ];
+    }
+
+    private function cachedGeneration(array $context, string $key, string $instructions, array $schema, callable $isValid): ?array
+    {
+        $model = config('services.gemini.model');
+        $input = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
         $cacheKey = 'vocabulary-'.$key.':gemini:v1:'.hash('sha256', $model.'|'.$input);
         $cached = Cache::get($cacheKey);

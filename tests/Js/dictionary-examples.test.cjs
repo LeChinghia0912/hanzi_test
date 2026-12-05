@@ -3,6 +3,44 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+test('a missing Vietnamese term automatically renders the translation fallback', async () => {
+  const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
+    .split('<script>')[1].split('</script>')[0];
+  const status = {};
+  const loading = {};
+  const button = { style: {}, addEventListener() {} };
+  const list = { replaceChildren: (...rows) => { list.rows = rows; } };
+  const fields = { '[data-hanzi]': {}, '[data-pinyin]': {}, '[data-meaning]': {} };
+  const template = { content: { cloneNode: () => ({ querySelector: selector => fields[selector] }) } };
+  const panel = {
+    dataset: { dictionaryTranslation: '/dictionary/translation', word: 'đơn giản', direction: 'vi-zh' },
+    querySelector: selector => ({ '[role="status"]': status, '[data-loading]': loading, button, '[data-translation-results]': list, template })[selector],
+  };
+  let respond;
+  vm.runInNewContext(source, {
+    document: {
+      querySelectorAll: selector => selector === '[data-dictionary-translation]' ? [panel] : [],
+      getElementById: () => null, addEventListener: (_, handler) => handler(),
+    },
+    window: { HoaNguAccount: { request(path, method, data) {
+      assert.equal(path, '/dictionary/translation');
+      assert.equal(method, 'POST');
+      assert.equal(data.direction, 'vi-zh');
+      assert.equal(data.word, 'đơn giản');
+      return new Promise(resolve => { respond = resolve; });
+    } } },
+  });
+
+  assert.equal(loading.hidden, false);
+  respond({ translations: [{ hanzi: '简单', pinyin: 'jiǎndān', meaning_vi: 'đơn giản' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(loading.hidden, true);
+  assert.equal(list.rows.length, 1);
+  assert.equal(fields['[data-hanzi]'].textContent, '简单');
+  assert.equal(fields['[data-pinyin]'].textContent, 'jiǎndān');
+  assert.equal(fields['[data-meaning]'].textContent, 'đơn giản');
+});
+
 test('the active meanings tab loads automatically, shows progress, and permits retry after a failure', async () => {
   const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
     .split('<script>')[1].split('</script>')[0];

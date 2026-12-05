@@ -24,6 +24,8 @@ Route::get('/', [PageController::class, 'home'])->name('home');
 
 // Từ điển Trung - Việt
 Route::get('/dictionary', [DictionaryController::class, 'index'])->name('dictionary.index');
+Route::post('/dictionary/translation', [VocabularyAiController::class, 'translation'])->middleware(['auth', 'throttle:10,1'])->name('vocabulary.translation');
+Route::post('/dictionary/related-words', [VocabularyAiController::class, 'relatedWords'])->middleware(['auth', 'throttle:10,1'])->name('vocabulary.related');
 Route::post('/dictionary/explanation', [VocabularyAiController::class, 'explanation'])->middleware(['auth', 'throttle:10,1'])->name('vocabulary.explanation');
 Route::get('/dictionary/{word}', [DictionaryController::class, 'show'])->name('dictionary.show');
 

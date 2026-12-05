@@ -122,10 +122,19 @@ window.HoaNguUI = {
       const clearBtn = wrapper.querySelector('.search-clear-btn');
       const dropdown = wrapper.querySelector('.search-dropdown');
       const form = wrapper.closest('form');
+      const direction = form?.querySelector('[name="direction"]');
       if (!input) return;
 
       let debounceTimer = null;
       let selectedIdx = -1;
+
+      direction?.addEventListener('change', () => {
+        clearTimeout(debounceTimer);
+        dropdown?.classList.remove('active');
+        selectedIdx = -1;
+        input.placeholder = direction.value === 'vi-zh' ? 'Nhập từ tiếng Việt, ví dụ: đơn giản…' : 'Nhập chữ Hán, ví dụ: 学习…';
+        input.focus();
+      });
 
       // Clear button visibility
       const updateClearBtn = () => {
@@ -149,7 +158,7 @@ window.HoaNguUI = {
         const query = input.value.trim();
         selectedIdx = -1;
         if (dropdown) dropdown.classList.remove('active');
-        if (!query) {
+        if (!query || direction?.value === 'vi-zh') {
           if (dropdown) dropdown.classList.remove('active');
           return;
         }
@@ -157,7 +166,7 @@ window.HoaNguUI = {
         debounceTimer = setTimeout(async () => {
           if (!window.dictionaryService) return;
           const suggestions = await window.dictionaryService.suggest(query, 6);
-          if (!dropdown || input.value.trim() !== query || document.activeElement !== input) return;
+          if (!dropdown || direction?.value === 'vi-zh' || input.value.trim() !== query || document.activeElement !== input) return;
 
           if (suggestions && suggestions.length > 0) {
             dropdown.replaceChildren();
