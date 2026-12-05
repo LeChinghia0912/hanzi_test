@@ -86,12 +86,14 @@ class DictionarySearchTest extends TestCase
             'source' => 'gemini', 'sentence_cn' => '我看了试存丁。', 'sentence_pinyin' => 'Wǒ kàn le shìcún dīng.',
             'sentence_vi' => 'Tôi đã xem mục nhập tự động.',
         ]);
+        $word->relations()->create(['related_word' => '记录', 'source' => 'admin_manual']);
         $this->getJson('/api/v1/lookup?word='.urlencode($hanzi))->assertOk()
             ->assertJsonPath('results.0.examples.0.sentence_vi', 'Tôi đã xem mục nhập tự động.');
         Http::assertSentCount(1);
 
         $this->assertNotNull(app(DictionaryCrawlerService::class)->crawlAndSave($hanzi, false));
         $this->assertSame(['gemini'], $word->examples()->pluck('source')->all());
+        $this->assertSame(['记录'], $word->relations()->where('source', 'admin_manual')->pluck('related_word')->all());
         Http::assertSentCount(2);
     }
 

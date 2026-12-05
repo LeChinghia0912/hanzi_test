@@ -3,9 +3,42 @@
 namespace App\Services;
 
 use App\Models\Notebook;
+use App\Models\Word;
+use Illuminate\Support\Facades\DB;
 
 class HskVocabularyService
 {
+    public function addManualWord(Word $word, int $level, string $meaning): void
+    {
+        $slug = 'manual-hsk-'.$level;
+        DB::table('notebooks')->upsert([[
+            'slug' => $slug, 'title' => 'HSK '.$level.' · Từ nhập tay', 'type' => 'hsk',
+            'level' => $level, 'source' => 'admin_manual', 'is_public' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]], ['slug'], ['slug']);
+        $notebook = Notebook::where('slug', $slug)->lockForUpdate()->firstOrFail();
+        $links = DB::table('notebook_words')->where('notebook_id', $notebook->id);
+        $link = (clone $links)->where('word_id', $word->id)->lockForUpdate()->first();
+        if ($link) {
+            if ($meaning !== '' && $meaning !== $link->custom_meaning) {
+                DB::table('notebook_words')->where('id', $link->id)->update([
+                    'custom_meaning' => $meaning, 'updated_at' => now(),
+                ]);
+            }
+
+            return;
+        }
+
+        $last = (clone $links)->orderByDesc('order_num')->lockForUpdate()->first(['order_num']);
+        DB::table('notebook_words')->insert([
+            'notebook_id' => $notebook->id, 'word_id' => $word->id,
+            'order_num' => ($last->order_num ?? 0) + 1,
+            'custom_meaning' => $meaning !== '' ? $meaning : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $notebook->increment('total_words');
+    }
+
     public function words(int $level): array
     {
         $notebooks = Notebook::where('type', 'hsk')->where('level', $level)
@@ -18,9 +51,14 @@ class HskVocabularyService
                     'meaning' => $word->pivot->custom_meaning ?: optional($word->meanings->first())->definition_vi,
                 ];
             });
-        })->unique('word')->values()->all();
-        // Imported collections must not silently fall back to sample vocabulary.
-        return $words ?: (in_array($level, [1, 2], true) ? [] : $this->samples($level));
+        });
+        // An entire imported collection supersedes the samples. Individual manual additions keep them available.
+        $hasImportedCollection = $notebooks->contains(fn ($notebook) => $notebook->source !== 'admin_manual' && $notebook->words->isNotEmpty());
+        if (!$hasImportedCollection && $level >= 3) {
+            $words = $words->concat($this->samples($level));
+        }
+
+        return $words->unique('word')->values()->all();
     }
 
     public function catalog(): array

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Notebook;
 use App\Models\User;
 use App\Models\VocabularyImport;
 use App\Models\Word;
@@ -10,6 +11,7 @@ use App\Services\VocabularyExcelReader;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -69,11 +71,106 @@ class AdminVocabularyImportTest extends TestCase
         $this->get('/admin')->assertRedirect('/login');
         $this->get('/admin/vocabulary')->assertRedirect('/login');
         $this->post('/admin/vocabulary/preview')->assertRedirect('/login');
+        $this->post('/admin/vocabulary/manual')->assertRedirect('/login');
         $this->post('/admin/vocabulary/test/import')->assertRedirect('/login');
         $this->actingAs(User::factory()->create());
         $this->get('/admin/vocabulary')->assertForbidden();
         $this->post('/admin/vocabulary/preview')->assertForbidden();
+        $this->post('/admin/vocabulary/manual')->assertForbidden();
         $this->post('/admin/vocabulary/test/import')->assertForbidden();
+    }
+
+    public function test_manual_entry_adds_the_word_once_to_the_selected_hsk_level()
+    {
+        $this->admin();
+        Http::fake();
+        config(['services.gemini.key' => 'test-key']);
+        $this->get(route('admin.vocabulary'))->assertOk()->assertSee('Nhập tay')->assertSee('manual-hsk-level');
+        $hsk = app(HskVocabularyService::class);
+        $before = array_column($hsk->words(4), 'word');
+        $input = [
+            'word' => '试填甲',
+            'hsk_level' => 4,
+            'pinyin' => 'shì tián jiǎ',
+            'definition' => 'nhập thử mục từ',
+            'examples' => '我填写试填甲。 | Wǒ tiánxiě shì tián jiǎ. | Tôi điền mục từ thử.',
+            'related_words' => "填表，填写\n填表",
+        ];
+        foreach (range(1, 2) as $attempt) {
+            $this->post(route('admin.vocabulary.manual'), $input)
+                ->assertSessionHasNoErrors()->assertRedirect(route('admin.vocabulary').'#manual-import');
+        }
+        $word = Word::where('simplified', $input['word'])->firstOrFail();
+        $this->assertSame(4, $word->hsk_level);
+        $this->assertSame('admin_manual', $word->source);
+        $this->assertSame(['nhập thử mục từ'], $word->meanings()->pluck('definition_vi')->all());
+        $this->assertSame(['Tôi điền mục từ thử.'], $word->examples()->pluck('sentence_vi')->all());
+        $this->assertSame(['填表', '填写'], $word->relations()->orderBy('id')->pluck('related_word')->all());
+        $notebook = Notebook::where('slug', 'manual-hsk-4')->firstOrFail();
+        $this->assertSame(1, $notebook->total_words);
+        $this->assertSame([$word->id], $notebook->words()->pluck('words.id')->all());
+        $levelWords = array_column($hsk->words(4), 'word');
+        $this->assertContains($word->simplified, $levelWords);
+        $this->assertSame([], array_diff($before, $levelWords));
+        $this->assertNotContains($word->simplified, array_column($hsk->words(3), 'word'));
+        $this->get('/hsk/4')->assertOk()->assertSee($word->simplified);
+        $this->get('/practice?level=4')->assertOk()->assertViewHas('words', fn ($words) => in_array($word->simplified, array_column($words, 'word'), true));
+        $this->get('/flashcards')->assertOk()->assertViewHas('decks', fn ($decks) => in_array($word->simplified, array_column($decks['hsk4'], 'word'), true));
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_entry_requires_a_supported_hsk_level()
+    {
+        $this->admin();
+        Http::fake();
+        $this->post(route('admin.vocabulary.manual'), ['word' => '试填戊'])->assertSessionHasErrors('hsk_level');
+        $this->post(route('admin.vocabulary.manual'), ['word' => '试填戊', 'hsk_level' => 7])->assertSessionHasErrors('hsk_level');
+        $this->assertDatabaseMissing('words', ['simplified' => '试填戊']);
+        Http::assertNothingSent();
+    }
+
+    public function test_manual_entry_uses_gemini_for_blank_fields_and_stores_the_result()
+    {
+        $this->admin();
+        config(['services.gemini.key' => 'test-key', 'services.gemini.model' => 'gemini-3.5-flash-lite']);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => json_encode(['manual_entry' => [
+                'pinyin' => 'shì tián yǐ',
+                'definition' => 'kết quả điền thử',
+                'examples' => [
+                    ['sentence_cn' => '我正在写试填乙。', 'pinyin' => 'Wǒ zhèngzài xiě shì tián yǐ.', 'sentence_vi' => 'Tôi đang viết mục thử.'],
+                    ['sentence_cn' => '请检查试填乙。', 'pinyin' => 'Qǐng jiǎnchá shì tián yǐ.', 'sentence_vi' => 'Hãy kiểm tra mục thử.'],
+                ],
+                'related_words' => [['hanzi' => '填写', 'pinyin' => 'tiánxiě', 'meaning_vi' => 'điền']],
+            ]])]]]]],
+        ])]);
+        $this->post(route('admin.vocabulary.manual'), ['word' => '试填乙', 'hsk_level' => 2])
+            ->assertSessionHasNoErrors()->assertSessionHas('manual_hsk_level', 2)->assertRedirect();
+        $word = Word::where('simplified', '试填乙')->firstOrFail();
+        $this->assertSame('shì tián yǐ', $word->pinyin);
+        $this->assertSame('gemini', $word->meanings()->firstOrFail()->source);
+        $this->assertSame(2, $word->examples()->where('source', 'gemini')->count());
+        $this->assertSame('填写', $word->related_suggestions[0]['hanzi']);
+        $this->get(route('dictionary.index', ['word' => $word->simplified]))
+            ->assertOk()->assertSee('Hãy kiểm tra mục thử.')->assertSee('填写');
+        Http::assertSentCount(1);
+    }
+
+    public function test_manual_entry_saves_required_input_when_optional_ai_content_fails()
+    {
+        $this->admin();
+        config(['services.gemini.key' => 'test-key']);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => Http::response([], 503)]);
+
+        $this->post(route('admin.vocabulary.manual'), [
+            'word' => '试填丙', 'hsk_level' => 3, 'pinyin' => 'shì tián bǐng', 'definition' => 'nghĩa nhập tay',
+        ])->assertSessionHasNoErrors()->assertSessionHas('manual_status', fn ($message) => str_contains($message, 'AI chưa bổ sung được'));
+        $this->assertDatabaseHas('words', ['simplified' => '试填丙']);
+
+        $this->from(route('admin.vocabulary'))->post(route('admin.vocabulary.manual'), ['word' => '试填丁', 'hsk_level' => 3])
+            ->assertSessionHasErrors(['pinyin', 'definition']);
+        $this->assertDatabaseMissing('words', ['simplified' => '试填丁']);
+        Http::assertSentCount(2);
     }
 
     public function test_preview_merge_import_repeat_and_learning_integration()

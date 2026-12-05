@@ -9,6 +9,7 @@ use App\Http\Controllers\VocabularyAiController;
 Route::middleware(['auth', 'can:import-dictionary'])->prefix('admin')->group(function () {
     Route::redirect('/', '/admin/vocabulary');
     Route::get('/vocabulary', [AdminVocabularyController::class, 'index'])->name('admin.vocabulary');
+    Route::post('/vocabulary/manual', [AdminVocabularyController::class, 'storeManual'])->middleware('throttle:10,1')->name('admin.vocabulary.manual');
     Route::post('/vocabulary/preview', [AdminVocabularyController::class, 'preview'])->middleware('throttle:10,1')->name('admin.vocabulary.preview');
     Route::post('/vocabulary/{id}/import', [AdminVocabularyController::class, 'store'])->middleware('throttle:10,1')->name('admin.vocabulary.import');
 });

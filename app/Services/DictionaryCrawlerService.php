@@ -80,7 +80,7 @@ class DictionaryCrawlerService
                 $wordModel->examples()->where('source', 'wiktionary')->delete();
                 $wordModel->meanings()->whereIn('source', ['wiktionary', 'Wiktionary'])->delete();
                 $wordModel->pronunciations()->delete();
-                $wordModel->relations()->delete();
+                $wordModel->relations()->where('source', 'wiktionary')->delete();
 
                 foreach ($data['results'] as $result) {
                     // Lưu các tầng nghĩa (Meanings) và Ví dụ (Examples)
@@ -126,10 +126,12 @@ class DictionaryCrawlerService
                         foreach ($result['relations'] as $rel) {
                             $relatedWord = trim($rel['related_word'] ?? '');
                             if (!empty($relatedWord)) {
-                                WordRelation::create([
+                                WordRelation::firstOrCreate([
                                     'word_id' => $wordModel->id,
                                     'related_word' => $relatedWord,
                                     'relation_type' => $rel['relation_type'] ?? 'related',
+                                ], [
+                                    'source' => 'wiktionary',
                                 ]);
 
                                 if ($enqueueRelations) {

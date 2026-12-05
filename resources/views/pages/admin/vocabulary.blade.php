@@ -1,12 +1,18 @@
 @extends('layouts.app')
-@section('title', 'Nhập từ vựng Excel — Quản trị')
+@section('title', 'Nhập từ vựng — Quản trị')
 @push('styles')
 <meta name="robots" content="noindex,nofollow">
 <link rel="stylesheet" href="{{ asset('css/admin-vocabulary.css') }}">
 @endpush
 @section('content')
 <div class="container vocabulary-admin">
-  <div class="admin-heading"><div><span class="admin-eyebrow">QUẢN TRỊ NỘI DUNG</span><h1>Nhập từ vựng từ Excel</h1><p>Đưa bộ từ của bạn vào từ điển và các bài học HSK.</p></div><a class="btn btn-secondary" href="{{ url('/hsk') }}">Xem kho HSK</a></div>
+  <div class="admin-heading">
+    <div><span class="admin-eyebrow">QUẢN TRỊ NỘI DUNG</span><h1>Nhập từ vựng</h1><p>Thêm từng mục từ hoặc nhập bộ từ vựng từ Excel.</p></div>
+    <div class="admin-heading-actions">
+      <a class="btn btn-primary" href="#manual-import">Nhập tay</a>
+      <a class="btn btn-secondary" href="{{ url('/hsk') }}">Xem kho HSK</a>
+    </div>
+  </div>
   @if(session('status'))<div class="admin-notice" role="status">{{ session('status') }}</div>@endif
   @if($errors->any())<div class="admin-notice admin-error" role="alert"><strong>Chưa thể tiếp tục</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
   <div class="admin-upload-grid">
@@ -40,7 +46,58 @@
       @endunless
     </section>
   @endif
-  <section class="admin-panel"><h2>Lịch sử nhập của bạn</h2><p class="admin-secondary">10 lần nhập thành công gần nhất.</p>@forelse($history as $entry)<a class="admin-history" href="{{ route('admin.vocabulary', ['preview' => $entry->id]) }}"><span><strong>{{ $entry->title }}</strong><span>{{ $entry->filename }}</span></span><span>HSK {{ $entry->level }} · {{ $entry->result['total'] }} từ</span></a>@empty<p>Chưa có lần nhập nào. Bắt đầu bằng cách chọn một file Excel ở trên.</p>@endforelse</section>
+  <section id="manual-import" class="admin-panel admin-manual" aria-labelledby="manual-title" tabindex="-1">
+    <h2 id="manual-title">Nhập tay</h2>
+    <p class="admin-secondary" id="manual-help">Nhập chữ Hán rồi điền các mục bạn đã biết. Khi lưu, AI sẽ bổ sung các mục còn trống nếu tìm được.</p>
+    @if(session('manual_status'))
+      <div class="admin-notice" role="status">
+        {{ session('manual_status') }}
+        <a href="{{ route('dictionary.index', ['word' => session('manual_word'), 'detail' => 1]) }}">Xem mục từ</a>
+        @if(session('manual_hsk_level'))
+          <a href="{{ url('/hsk/'.session('manual_hsk_level')) }}">Xem bộ HSK {{ session('manual_hsk_level') }}</a>
+        @endif
+      </div>
+    @endif
+    @php($manual = array_filter(session()->getOldInput(), 'is_string'))
+    <form method="POST" action="{{ route('admin.vocabulary.manual') }}" aria-describedby="manual-help" data-import-form>
+      @csrf
+      <div class="admin-fields admin-manual-fields">
+        <div>
+          <label for="manual-word">Từ vựng / Chữ Hán</label>
+          <input id="manual-word" name="word" value="{{ $manual['word'] ?? '' }}" maxlength="100" placeholder="Ví dụ: 联系" required>
+        </div>
+        <div>
+          <label for="manual-hsk-level">Cấp độ HSK</label>
+          <select id="manual-hsk-level" name="hsk_level" required>
+            <option value="">Chọn cấp độ</option>
+            @foreach(range(1, 6) as $level)
+              <option value="{{ $level }}" {{ (int) ($manual['hsk_level'] ?? 0) === $level ? 'selected' : '' }}>HSK {{ $level }}</option>
+            @endforeach
+          </select>
+        </div>
+        <div>
+          <label for="manual-pinyin">Pinyin</label>
+          <input id="manual-pinyin" name="pinyin" value="{{ $manual['pinyin'] ?? '' }}" maxlength="150" placeholder="Ví dụ: liánxì">
+        </div>
+        <div>
+          <label for="manual-definition">Nghĩa tiếng Việt</label>
+          <textarea id="manual-definition" name="definition" rows="2" maxlength="1500" placeholder="Ví dụ: liên hệ">{{ $manual['definition'] ?? '' }}</textarea>
+        </div>
+        <div>
+          <label for="manual-examples">Câu ví dụ <span>(tùy chọn)</span></label>
+          <textarea id="manual-examples" name="examples" rows="4" maxlength="8000" aria-describedby="manual-examples-help">{{ $manual['examples'] ?? '' }}</textarea>
+          <p class="admin-secondary" id="manual-examples-help">Mỗi dòng một câu tiếng Trung. Có thể thêm pinyin và bản dịch theo mẫu <code>请联系我。 | Qǐng liánxì wǒ. | Hãy liên hệ với tôi.</code></p>
+        </div>
+        <div>
+          <label for="manual-related">Các từ liên quan <span>(tùy chọn)</span></label>
+          <textarea id="manual-related" name="related_words" rows="4" maxlength="1200" placeholder="联络, 沟通" aria-describedby="manual-related-help">{{ $manual['related_words'] ?? '' }}</textarea>
+          <p class="admin-secondary" id="manual-related-help">Cách nhau bằng dấu phẩy hoặc xuống dòng.</p>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" data-busy-label="Đang bổ sung dữ liệu và lưu…">Lưu từ vựng</button>
+    </form>
+  </section>
+  <section class="admin-panel"><h2>Lịch sử nhập Excel</h2><p class="admin-secondary">10 lần nhập thành công gần nhất.</p>@forelse($history as $entry)<a class="admin-history" href="{{ route('admin.vocabulary', ['preview' => $entry->id]) }}"><span><strong>{{ $entry->title }}</strong><span>{{ $entry->filename }}</span></span><span>HSK {{ $entry->level }} · {{ $entry->result['total'] }} từ</span></a>@empty<p>Chưa có lần nhập nào. Bắt đầu bằng cách chọn một file Excel ở trên.</p>@endforelse</section>
 </div>
 @endsection
 @push('scripts')<script src="{{ asset('js/admin-vocabulary.js') }}" defer></script>@endpush

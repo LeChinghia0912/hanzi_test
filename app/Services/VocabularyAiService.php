@@ -64,6 +64,27 @@ class VocabularyAiService
         return $this->wordEntries($context, 'related_words', $instructions, $limit);
     }
 
+    public function completeManualEntry(array $word, array $missing): ?array
+    {
+        $fields = [
+            'pinyin' => ['type' => 'string'],
+            'definition' => ['type' => 'string'],
+            'examples' => ['type' => 'array', 'maxItems' => 2, 'items' => $this->textFields(['sentence_cn', 'pinyin', 'sentence_vi'])],
+            'related_words' => ['type' => 'array', 'maxItems' => 8, 'items' => $this->textFields(['hanzi', 'pinyin', 'meaning_vi'])],
+        ];
+        $properties = array_intersect_key($fields, array_flip($missing));
+        $context = $this->wordContext($word) + ['requested_fields' => $missing];
+        $instructions = 'Complete only the requested fields for a Mandarin dictionary for Vietnamese learners. '
+            .'Give tone-marked pinyin and a concise Vietnamese definition. '
+            .'For examples, give two distinct everyday Mandarin sentences using the target word, with tone-marked pinyin and Vietnamese translations. '
+            .'For related_words, suggest up to eight distinct Mandarin compounds, synonyms or everyday context words with pinyin and Vietnamese meanings. Exclude the target and its script variants. '
+            .'Use the supplied senses. Use empty strings or arrays for fields you cannot confidently provide. Use plain text.';
+
+        return $this->cachedGeneration($context, 'manual_entry', $instructions, [
+            'type' => 'object', 'additionalProperties' => false, 'required' => array_keys($properties), 'properties' => $properties,
+        ], fn ($entry) => is_array($entry));
+    }
+
     private function wordEntries(array $context, string $key, string $instructions, int $limit): ?array
     {
         $fields = ['hanzi', 'pinyin', 'meaning_vi'];

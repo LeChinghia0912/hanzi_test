@@ -7,9 +7,17 @@ use App\Models\Word;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class DictionaryEntryService
 {
+    private $hsk;
+
+    public function __construct(HskVocabularyService $hsk)
+    {
+        $this->hsk = $hsk;
+    }
+
     public function linkedWords(string $term, string $direction): Builder
     {
         return Word::query()->select('words.*')
@@ -153,7 +161,7 @@ class DictionaryEntryService
                 $word->pronunciations()->firstOrCreate($pronunciation);
             }
             foreach ($relations as $relation) {
-                $word->relations()->firstOrCreate($relation);
+                $word->relations()->firstOrCreate($relation, ['source' => 'dictionary_api']);
             }
             $this->link($term, 'zh-vi', $word, 0);
         }, 3);
@@ -178,19 +186,76 @@ class DictionaryEntryService
 
             if ($current->examples->isEmpty()) {
                 foreach ($examples as $example) {
-                    $sentence = trim($example['sentence_cn']);
-                    $current->examples()->firstOrCreate(['sentence_hash' => $this->sentenceHash($sentence)], [
-                        'sentence_cn' => $sentence,
-                        'sentence_pinyin' => trim($example['pinyin']),
-                        'sentence_vi' => trim($example['sentence_vi']),
-                        'source' => 'gemini',
-                    ]);
+                    $this->addExample($current, $example, 'gemini');
                 }
                 $current->load('examples');
             }
 
             return $this->examples($current);
         }, 3);
+    }
+
+    public function saveManualEntry(array $entry): Word
+    {
+        return DB::transaction(function () use ($entry) {
+            $word = $this->storeWord($entry['word'], $entry['pinyin'], [], 'admin_manual');
+            if ($entry['definition'] !== '') {
+                $meanings = $word->meanings()->lockForUpdate()->get();
+                if (!$meanings->contains('definition_vi', $entry['definition'])
+                    && ($entry['definition_source'] === 'admin_manual'
+                        || !$meanings->contains(fn ($meaning) => filled($meaning->definition_vi)))) {
+                    $order = (int) $meanings->max('order_num') + 1;
+                    if ($order > 255) {
+                        throw ValidationException::withMessages(['definition' => 'Mục từ đã đạt giới hạn 255 nghĩa.']);
+                    }
+                    $word->meanings()->firstOrCreate(['definition_vi' => $entry['definition']], [
+                        'source' => $entry['definition_source'], 'order_num' => $order,
+                    ]);
+                }
+            }
+            if ($entry['example_source'] === 'admin_manual' || !$word->examples()->exists()) {
+                foreach ($entry['examples'] as $example) {
+                    $this->addExample($word, $example, $entry['example_source']);
+                }
+            }
+            foreach ($entry['related_words'] as $related) {
+                if ($related !== $word->traditional) {
+                    $relation = $word->relations()->firstOrCreate(['related_word' => $related], ['relation_type' => 'related']);
+                    if ($relation->source !== 'admin_manual') {
+                        $relation->update(['source' => 'admin_manual']);
+                    }
+                }
+            }
+            if ($entry['related_suggestions'] && !$word->related_suggestions && !$word->relations()->exists()) {
+                $word->related_suggestions = $entry['related_suggestions'];
+                $word->save();
+            }
+
+            $level = $entry['hsk_level'];
+            $word->update(['hsk_level' => min($word->hsk_level ?: $level, $level)]);
+            $this->hsk->addManualWord($word, $level, $entry['definition']);
+
+            return $word;
+        }, 3);
+    }
+
+    private function addExample(Word $word, array $example, string $source): void
+    {
+        $sentence = trim($example['sentence_cn']);
+        $fields = [
+            'sentence_cn' => $sentence,
+            'sentence_pinyin' => trim($example['pinyin']),
+            'sentence_vi' => trim($example['sentence_vi']),
+            'source' => $source,
+        ];
+        $row = $word->examples()->where('sentence_cn', $sentence)->first()
+            ?? $word->examples()->firstOrCreate(['sentence_hash' => $this->sentenceHash($sentence)], $fields);
+        if ($source === 'admin_manual') {
+            $row->fill(array_filter($fields, fn ($value) => $value !== ''));
+            if ($row->isDirty()) {
+                $row->save();
+            }
+        }
     }
 
     public function remember(Word $word, string $column, array $content): array

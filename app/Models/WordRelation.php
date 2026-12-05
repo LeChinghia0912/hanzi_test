@@ -15,6 +15,7 @@ class WordRelation extends Model
         'word_id',
         'related_word',
         'relation_type',
+        'source',
     ];
 
     public function word()
