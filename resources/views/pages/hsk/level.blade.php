@@ -86,7 +86,6 @@
       </div>
     @endforeach
   </div>
-  <p id="hsk-no-results" class="state-box" hidden>Không tìm thấy từ vựng phù hợp.</p>
   <nav id="hsk-pagination" aria-label="Phân trang từ vựng" style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.5rem; margin-top:2rem;"></nav>
 </div>
 @endsection
@@ -135,7 +134,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('hsk-search-count').textContent = total
       ? `Hiển thị ${start + 1}–${Math.min(start + pageSize, total)} / ${total} từ vựng`
       : '0 từ vựng';
-    document.getElementById('hsk-no-results').hidden = total > 0 || cards.length === 0;
     pagination.replaceChildren();
     if (pageCount <= 1) return;
 
@@ -195,7 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const updateState = () => {
       if (window.HoaNguNotebook && window.HoaNguNotebook.isSaved(word)) {
-        btn.textContent = '★ Đã lưu';
+        btn.textContent = '★ Đổi sổ tay';
         btn.classList.add('text-primary');
       } else {
         btn.textContent = '⭐ Lưu';
@@ -206,7 +204,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btn.addEventListener('click', async () => {
       if (window.HoaNguNotebook) {
-        await window.HoaNguNotebook.toggle(word, pinyin, meaning);
+        await window.HoaNguNotebook.save(word, pinyin, meaning);
         updateState();
       }
     });

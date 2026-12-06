@@ -226,10 +226,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnReviewHard = document.getElementById('btn-review-hard');
   const btnStudyNew = document.getElementById('btn-study-new');
   const savedStatus = document.getElementById('flashcard-saved-status');
+  const urlParams = new URLSearchParams(window.location.search);
+  const sourceParam = urlParams.get('source');
+  const wordParam = urlParams.get('word');
+  const notebookId = sourceParam === 'notebook' ? urlParams.get('notebook') : null;
+  const notebookDeck = () => window.HoaNguNotebook ? window.HoaNguNotebook.getAll(notebookId) : [];
   const selectedDeck = () => {
     const key = document.querySelector('input[name="deck_source"]:checked').value;
     return key === 'notebook'
-      ? { deck: window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [], level: 0 }
+      ? { deck: notebookDeck(), level: 0 }
       : { deck: builtInDecks[key] || [], level: Number(key.replace('hsk', '')) };
   };
   const summary = (deck, level) => {
@@ -264,14 +269,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const notebookCountLabel = document.getElementById('notebook-deck-count');
   if (notebookCountLabel && window.HoaNguNotebook) {
-    const list = window.HoaNguNotebook.getAll();
-    notebookCountLabel.textContent = `${list.length} từ đã lưu trong sổ tay`;
+    const name = window.HoaNguNotebook.nameFor(notebookId);
+    notebookCountLabel.textContent = name ? `${name} · ${notebookDeck().length} từ` : `${notebookDeck().length} từ đã lưu trong sổ tay`;
   }
-
-  // Check URL params for direct card practice
-  const urlParams = new URLSearchParams(window.location.search);
-  const sourceParam = urlParams.get('source');
-  const wordParam = urlParams.get('word');
 
   const startWithDeck = (deck, level = 0, mode = filterSelect.value) => {
     if (savingCard) return;
@@ -456,7 +456,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const choice = [...document.querySelectorAll('input[name="deck_source"]')].find(input => input.value === 'notebook');
     if (choice) choice.checked = true;
     updateSetup();
-    const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
+    const list = notebookDeck();
     if (list.length > 0) startWithDeck(list);
   }
 

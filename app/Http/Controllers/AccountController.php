@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PersonalNotebook;
 use App\Services\HskVocabularyService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,47 +17,63 @@ class AccountController extends Controller
 
     private function savedWords(Request $request)
     {
-        return DB::table('saved_words')->where('user_id', $request->user()->id)
-            ->orderByDesc('id')->get(['word', 'pinyin', 'definition', 'created_at as savedAt']);
+        return PersonalNotebook::savedWordsFor($request->user()->id);
     }
 
     public function saveWord(Request $request)
     {
         $data = $request->validate(['word' => 'required|string|max:100', 'pinyin' => 'nullable|string|max:255', 'definition' => 'nullable|string|max:5000']);
-        DB::table('saved_words')->upsert([[
-            'user_id' => $request->user()->id, 'word' => $data['word'],
-            'pinyin' => $data['pinyin'] ?? '', 'definition' => $data['definition'] ?? '',
-            'created_at' => now(), 'updated_at' => now(),
-        ]], ['user_id', 'word'], ['pinyin', 'definition', 'updated_at']);
+        $userId = $request->user()->id;
+        $this->withDestination($request, function (PersonalNotebook $notebook) use ($data, $userId) {
+            DB::table('saved_words')->upsert([[
+                'user_id' => $userId, 'word' => $data['word'],
+                'pinyin' => $data['pinyin'] ?? '', 'definition' => $data['definition'] ?? '',
+                'created_at' => now(), 'updated_at' => now(),
+            ]], ['user_id', 'word'], ['pinyin', 'definition', 'updated_at']);
+            $this->assignWord($userId, $data['word'], $notebook);
+        });
         return response()->json($this->savedWords($request));
+    }
+
+    public function moveWord(Request $request)
+    {
+        $data = $request->validate(['word' => 'required|string|max:100']);
+        $this->withDestination($request, function (PersonalNotebook $notebook) use ($request, $data) {
+            $this->assignWord($request->user()->id, $data['word'], $notebook);
+        });
+        return response()->json($this->savedWords($request));
+    }
+
+    private function assignWord($userId, $word, PersonalNotebook $notebook)
+    {
+        $id = DB::table('saved_words')->where('user_id', $userId)->where('word', $word)->lockForUpdate()->value('id');
+        abort_if($id === null, 404, 'Từ này đã được xóa khỏi sổ tay.');
+        DB::table('personal_notebook_words')->upsert([[
+            'saved_word_id' => $id, 'personal_notebook_id' => $notebook->id,
+        ]], ['saved_word_id'], ['personal_notebook_id']);
+        $notebook->touch();
+    }
+
+    private function withDestination(Request $request, callable $write)
+    {
+        $data = $request->validate(['notebook_id' => 'required|integer'], [
+            'notebook_id.required' => 'Vui lòng chọn hoặc tạo sổ tay để lưu từ.',
+        ]);
+        DB::transaction(function () use ($request, $data, $write) {
+            $notebook = $request->user()->personalNotebooks()->lockForUpdate()->find($data['notebook_id']);
+            if (!$notebook) {
+                throw ValidationException::withMessages(['notebook_id' => 'Sổ tay đã chọn không còn khả dụng.']);
+            }
+            $write($notebook);
+        }, 3);
     }
 
     public function deleteWord(Request $request)
     {
-        $data = $request->validate(['word' => 'required|string|max:100']);
-        DB::table('saved_words')->where('user_id', $request->user()->id)->where('word', $data['word'])->delete();
-        return response()->json($this->savedWords($request));
-    }
-
-    public function importWords(Request $request)
-    {
-        $data = $request->validate([
-            'words' => 'required|array|min:1|max:1000',
-            'words.*.word' => 'required|string|max:100|distinct',
-            'words.*.pinyin' => 'nullable|string|max:255',
-            'words.*.definition' => 'nullable|string|max:5000',
-        ]);
-        $rows = array_map(function ($word) use ($request) {
-            return ['user_id' => $request->user()->id, 'word' => $word['word'],
-                'pinyin' => $word['pinyin'] ?? '', 'definition' => $word['definition'] ?? '',
-                'created_at' => now(), 'updated_at' => now()];
-        }, $data['words']);
-        // Existing server entries take precedence over the old browser copy.
-        DB::transaction(function () use ($rows) {
-            foreach (array_chunk($rows, 100) as $chunk) {
-                DB::table('saved_words')->insertOrIgnore($chunk);
-            }
-        });
+        $data = $request->validate(['word' => 'required|string|max:100', 'notebook_id' => 'required|integer']);
+        DB::table('saved_words')->where('user_id', $request->user()->id)->where('word', $data['word'])
+            ->whereIn('id', DB::table('personal_notebook_words')->where('personal_notebook_id', $data['notebook_id'])->select('saved_word_id'))
+            ->delete();
         return response()->json($this->savedWords($request));
     }
 

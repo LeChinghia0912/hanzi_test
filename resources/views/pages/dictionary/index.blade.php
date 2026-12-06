@@ -290,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const text = document.getElementById('save-text');
       if (isSaved) {
         if (icon) icon.textContent = '★';
-        if (text) text.textContent = 'Đã lưu trong sổ tay';
+        if (text) text.textContent = 'Đã lưu · Đổi sổ tay';
         saveBtn.classList.remove('btn-outline');
         saveBtn.classList.add('btn-primary');
       } else {
@@ -304,7 +304,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateSaveBtnState();
 
     saveBtn.addEventListener('click', async () => {
-      await window.HoaNguNotebook.toggle(currentWord, saveBtn.dataset.pinyin, saveBtn.dataset.definition);
+      await window.HoaNguNotebook.save(currentWord, saveBtn.dataset.pinyin, saveBtn.dataset.definition);
       updateSaveBtnState();
     });
   };

@@ -43,14 +43,6 @@ class PageController extends Controller
     }
 
     /**
-     * Sổ tay từ vựng
-     */
-    public function notebooks()
-    {
-        return view('pages.notebooks.index');
-    }
-
-    /**
      * Flashcards
      */
     public function flashcards(Request $request)

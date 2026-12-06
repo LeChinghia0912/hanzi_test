@@ -20,7 +20,7 @@ class AccountTest extends TestCase
             $this->get($path)->assertRedirect('/login');
         }
         $this->getJson('/account/words')->assertUnauthorized();
-        foreach (['/account/words', '/account/progress', '/account/results', '/api/v1/import-words'] as $path) {
+        foreach (['/account/notebooks', '/account/words', '/account/progress', '/account/results', '/api/v1/import-words'] as $path) {
             $this->postJson($path, [])->assertUnauthorized();
         }
         $this->deleteJson('/account/words', ['word' => 'test'])->assertUnauthorized();
@@ -79,13 +79,44 @@ class AccountTest extends TestCase
         $owner = User::factory()->create();
         $other = User::factory()->create();
         $word = ['word' => '你好', 'pinyin' => 'nǐ hǎo', 'definition' => 'Xin chào'];
-        $this->actingAs($owner)->postJson('/account/words', $word + ['user_id' => $other->id])->assertOk()->assertJsonCount(1);
-        $this->postJson('/account/words', $word)->assertOk()->assertJsonCount(1);
+        $first = $owner->personalNotebooks()->create(['name' => 'HSK']);
+        $second = $owner->personalNotebooks()->create(['name' => 'Du lịch']);
+        $foreign = $other->personalNotebooks()->create(['name' => 'Riêng tư']);
+        $this->actingAs($owner)->postJson('/account/words', $word)->assertJsonValidationErrors('notebook_id');
+        $this->postJson('/account/words', $word + ['notebook_id' => $foreign->id])->assertJsonValidationErrors('notebook_id');
+        $this->postJson('/account/words', $word + ['notebook_id' => $first->id, 'user_id' => $other->id])->assertOk()->assertJsonCount(1);
+        $this->postJson('/account/words', $word + ['notebook_id' => $first->id])->assertOk()->assertJsonCount(1);
+        $this->patchJson('/account/words', ['word' => '你好', 'notebook_id' => $second->id])
+            ->assertOk()->assertJsonCount(1)->assertJsonFragment($word + ['notebook_id' => $second->id]);
+        $this->deleteJson('/account/words', ['word' => '你好', 'notebook_id' => $first->id])->assertOk()->assertJsonCount(1);
         $this->actingAs($other)->getJson('/account/words')->assertExactJson([]);
-        $this->deleteJson('/account/words', ['word' => '你好', 'user_id' => $owner->id])->assertOk();
+        $this->deleteJson('/account/words', ['word' => '你好', 'notebook_id' => $second->id, 'user_id' => $owner->id])->assertExactJson([]);
         $this->actingAs($owner)->getJson('/account/words')->assertOk()->assertJsonFragment($word);
-        $this->deleteJson('/account/words', ['word' => '你好'])->assertExactJson([]);
-        $this->postJson('/account/words', ['word' => str_repeat('x', 101)])->assertUnprocessable();
+        $this->deleteJson('/account/words', ['word' => '你好', 'notebook_id' => $second->id])->assertExactJson([]);
+        $this->postJson('/account/words', ['word' => str_repeat('x', 101), 'notebook_id' => $second->id])->assertJsonValidationErrors('word');
+    }
+
+    public function test_personal_notebooks_are_flat_and_can_only_be_managed_by_the_owner()
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $this->actingAs($user);
+        $id = $this->postJson('/account/notebooks', ['name' => 'Du lịch', 'user_id' => $other->id])
+            ->assertCreated()->json('id');
+        $this->postJson('/account/notebooks', ['name' => 'HSK 1'])->assertCreated();
+        $this->postJson('/account/notebooks', ['name' => 'Du lịch'])->assertJsonValidationErrors('name');
+        $this->postJson('/account/notebooks', ['name' => 'Cấp 2', 'parent_id' => $id])->assertJsonValidationErrors('parent_id');
+        $this->get('/notebooks')->assertOk()->assertSee('Du lịch')->assertSee('HSK 1');
+        $this->patchJson("/account/notebooks/$id", ['name' => 'Giao tiếp'])->assertOk();
+        $this->get("/notebooks/$id")->assertOk()->assertSee('Giao tiếp');
+        $this->postJson('/account/words', ['word' => '你好', 'notebook_id' => $id])->assertOk();
+        $this->deleteJson("/account/notebooks/$id")->assertJsonValidationErrors('notebook');
+        $this->actingAs($other)->get("/notebooks/$id")->assertNotFound();
+        $this->patchJson("/account/notebooks/$id", ['name' => 'Khác'])->assertNotFound();
+        $this->deleteJson("/account/notebooks/$id")->assertNotFound();
+        $this->actingAs($user)->deleteJson('/account/words', ['word' => '你好', 'notebook_id' => $id])->assertOk();
+        $this->deleteJson("/account/notebooks/$id")->assertOk();
+        $this->get("/notebooks/$id")->assertNotFound();
     }
 
     public function test_progress_and_results_are_scoped_and_scored_by_server()
@@ -178,26 +209,25 @@ class AccountTest extends TestCase
         $this->actingAs($other)->get('/practice?level=1')->assertOk()->assertViewHas('practicedWords', []);
     }
 
-    public function test_legacy_notebook_import_preserves_existing_entries()
+    public function test_legacy_notebook_import_is_unavailable()
     {
-        $this->postJson('/account/words/import', ['words' => []])->assertUnauthorized();
-        $user = User::factory()->create();
-        $this->actingAs($user)->postJson('/account/words', ['word' => '你好', 'definition' => 'Current'])->assertOk();
-        $this->postJson('/account/words/import', ['words' => [
-            ['word' => '你好', 'definition' => 'Old'], ['word' => '学习', 'definition' => 'Học tập'],
-        ]])->assertOk()->assertJsonCount(2)->assertJsonFragment(['definition' => 'Current']);
-        $this->postJson('/account/words/import', ['words' => [['word' => '']]])->assertUnprocessable();
+        $this->actingAs(User::factory()->create());
+        $this->get('/notebooks')->assertOk()->assertDontSee('Nhập sổ tay cũ vào tài khoản');
+        $this->postJson('/account/words/import', ['words' => [['word' => '学习']]])->assertNotFound();
     }
 
     public function test_authenticated_learning_pages_render_and_data_is_not_cacheable()
     {
-        $this->actingAs(User::factory()->create());
+        $user = User::factory()->create();
+        $this->actingAs($user);
         foreach (['/notebooks', '/flashcards', '/practice', '/dashboard', '/profile'] as $path) {
             $response = $this->get($path)->assertOk()->assertSee('Tài khoản');
             $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         }
-        $this->postJson('/account/words', ['word' => '</script><script>alert(1)</script>', 'definition' => '<img src=x onerror=alert(1)>'])->assertOk();
+        $notebook = $user->personalNotebooks()->create(['name' => '</script><script>alert(1)</script>']);
+        $this->postJson('/account/words', ['word' => '</script><script>alert(1)</script>', 'definition' => '<img src=x onerror=alert(1)>', 'notebook_id' => $notebook->id])->assertOk();
         $this->get('/notebooks')->assertOk()->assertDontSee('</script><script>alert(1)</script>', false);
+        $this->get('/notebooks/'.$notebook->id)->assertOk()->assertDontSee('</script><script>alert(1)</script>', false);
     }
 
     public function test_login_return_target_is_local_only()

@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\DictionaryController;
 use App\Http\Controllers\PageController;
+use App\Http\Controllers\PersonalNotebookController;
 use App\Http\Controllers\AdminVocabularyController;
 use App\Http\Controllers\VocabularyAiController;
 
@@ -35,7 +36,13 @@ Route::get('/hsk', [PageController::class, 'hsk'])->name('hsk.index');
 Route::get('/hsk/{level}', [PageController::class, 'hskLevel'])->name('hsk.level');
 
 // Sổ tay từ vựng
-Route::get('/notebooks', [PageController::class, 'notebooks'])->middleware('auth')->name('notebooks.index');
+Route::middleware('auth')->group(function () {
+    Route::get('/notebooks', [PersonalNotebookController::class, 'index'])->name('notebooks.index');
+    Route::get('/notebooks/{id}', [PersonalNotebookController::class, 'show'])->whereNumber('id')->name('notebooks.show');
+    Route::post('/account/notebooks', [PersonalNotebookController::class, 'store']);
+    Route::patch('/account/notebooks/{id}', [PersonalNotebookController::class, 'update'])->whereNumber('id');
+    Route::delete('/account/notebooks/{id}', [PersonalNotebookController::class, 'destroy'])->whereNumber('id');
+});
 
 // Ôn tập Flashcards 3D
 Route::get('/flashcards', [PageController::class, 'flashcards'])->middleware('auth')->name('flashcards.index');
@@ -58,8 +65,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [\App\Http\Controllers\AccountController::class, 'dashboard'])->name('profile');
     Route::get('/account/words', [\App\Http\Controllers\AccountController::class, 'words']);
     Route::post('/account/words', [\App\Http\Controllers\AccountController::class, 'saveWord']);
+    Route::patch('/account/words', [\App\Http\Controllers\AccountController::class, 'moveWord']);
     Route::delete('/account/words', [\App\Http\Controllers\AccountController::class, 'deleteWord']);
-    Route::post('/account/words/import', [\App\Http\Controllers\AccountController::class, 'importWords']);
     Route::post('/account/progress', [\App\Http\Controllers\AccountController::class, 'progress']);
     Route::post('/account/results', [\App\Http\Controllers\AccountController::class, 'result']);
 });

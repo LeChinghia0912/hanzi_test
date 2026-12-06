@@ -34,10 +34,15 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   @php
-    $accountData = ['authenticated' => auth()->check(), 'words' => auth()->check()
-      ? \Illuminate\Support\Facades\DB::table('saved_words')->where('user_id', auth()->id())->orderByDesc('id')->get(['word', 'pinyin', 'definition', 'created_at as savedAt'])
-      : []];
+    $accountData = [
+      'authenticated' => auth()->check(),
+      'words' => auth()->check() ? \App\Models\PersonalNotebook::savedWordsFor(auth()->id()) : [],
+      'notebooks' => auth()->check() ? auth()->user()->personalNotebooks()->orderBy('name')->get(['id', 'name']) : [],
+    ];
   @endphp
+  @auth
+    @include('components.personal-notebook-dialog')
+  @endauth
   <script type="application/json" id="account-data">@json($accountData)</script>
   <!-- Compiled JS -->
   <script src="{{ asset('js/app.js') }}"></script>

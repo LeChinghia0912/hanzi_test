@@ -8,15 +8,23 @@
   <div class="container">
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
       <div>
-        <span class="badge badge-primary" style="margin-bottom: 0.5rem;">Bộ sưu tập cá nhân</span>
-        <h1 style="font-size: 2rem;">Sổ Tay Từ Vựng</h1>
-        <p class="text-secondary" style="font-size: 0.95rem; margin-top: 0.25rem;">
-          Lưu trữ và tổ chức các từ vựng bạn muốn ghi nhớ lâu dài.
-        </p>
+        @if($notebook)
+          <a href="{{ route('notebooks.index') }}">← Sổ tay từ vựng</a>
+        @endif
+        <h1 class="notebook-title">{{ $notebook->name ?? 'Sổ tay từ vựng' }}</h1>
+        @if($notebook && $notebook->description)
+          <p class="text-secondary">{{ $notebook->description }}</p>
+        @endif
       </div>
 
       <div style="display: flex; gap: 0.75rem;" id="notebook-actions">
-        <a href="{{ url('/flashcards?source=notebook') }}" class="btn btn-primary btn-sm" id="btn-practice-notebook">
+        @if($notebook)
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-notebook">Chỉnh sửa</button>
+          <button type="button" class="btn btn-ghost btn-sm text-danger" id="btn-delete-notebook">Xóa sổ tay</button>
+        @else
+          <button type="button" class="btn btn-primary btn-sm" id="btn-create-notebook">+ Tạo sổ tay</button>
+        @endif
+        <a href="{{ route('flashcards.index', array_filter(['source' => 'notebook', 'notebook' => $notebook->id ?? null])) }}" class="btn btn-secondary btn-sm" id="btn-practice-notebook">
           🎴 Ôn tập bằng Flashcard
         </a>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-export-notebook">
@@ -28,17 +36,32 @@
 </div>
 
 <div class="container" style="padding: 2.5rem 1.25rem 4rem;">
-  <div id="legacy-notebook" class="card" style="display:none; padding:16px; margin-bottom:20px;">
-    <p>Trình duyệt này có sổ tay từ phiên bản cũ. Bạn có thể nhập các từ đó vào tài khoản hiện tại.</p>
-    <button type="button" id="btn-import-legacy" class="btn btn-secondary">Nhập sổ tay cũ vào tài khoản</button>
-  </div>
-  <!-- Filter & Search Inside Notebook -->
+  @unless($notebook)
+    <section class="notebook-collection" aria-labelledby="notebook-collection-title">
+      <h2 id="notebook-collection-title">Sổ tay của tôi</h2>
+      @forelse($notebooks as $item)
+        @if($loop->first)<div class="notebook-collection-grid">@endif
+        <a class="card card-hover notebook-collection-card" href="{{ route('notebooks.show', $item->id) }}">
+          <h3>{{ $item->name }}</h3>
+          @if($item->description)<p class="text-secondary">{{ $item->description }}</p>@endif
+          <p class="text-muted" style="font-size: .85rem;">
+            <span data-notebook-count="{{ $item->id }}">{{ $item->word_links_count }}</span> từ · Cập nhật {{ $item->updated_at->format('d/m/Y') }}
+          </p>
+        </a>
+        @if($loop->last)</div>@endif
+      @empty
+        <p class="text-secondary">Hãy tạo sổ tay đầu tiên để lưu từ theo chủ đề bạn học.</p>
+      @endforelse
+    </section>
+    <h2 style="margin-bottom: 1rem;">Tất cả từ đã lưu</h2>
+  @endunless
   <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
     <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; max-width: 380px;">
       <input 
         type="text" 
         id="notebook-search" 
         class="search-input" 
+        aria-label="Tìm kiếm từ đã lưu"
         placeholder="Tìm kiếm trong sổ tay..." 
         style="background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 0.5rem 0.85rem;"
       >
@@ -57,9 +80,9 @@
   <!-- EMPTY STATE -->
   <div id="notebook-empty" class="state-box" style="display: none; margin-top: 2rem;">
     <div class="state-box-icon">⭐</div>
-    <h2 style="font-size: 1.35rem; margin-bottom: 0.5rem;">Sổ tay của bạn đang trống</h2>
+    <h2 style="font-size: 1.35rem; margin-bottom: 0.5rem;">Chưa có từ nào ở đây</h2>
     <p class="text-secondary" style="max-width: 460px; margin-bottom: 1.5rem;">
-      Khi tra từ điển hoặc xem danh sách từ HSK, hãy bấm vào biểu tượng ngôi sao để thêm từ vào sổ tay và ôn lại tại đây.
+      Khi tra từ điển hoặc học HSK, bấm Lưu và chọn sổ tay cho từ bạn muốn ôn lại.
     </p>
     <a href="{{ url('/dictionary') }}" class="btn btn-primary btn-sm">Tra từ ngay</a>
   </div>
@@ -67,8 +90,13 @@
 @endsection
 
 @push('scripts')
+@php($notebookDetails = $notebook ? $notebook->only(['id', 'name', 'description']) : null)
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+  const notebooks = window.HoaNguNotebook;
+  const current = @json($notebookDetails);
+  const getWords = () => notebooks.getAll(current?.id ?? null);
+  const deleteNotebookBtn = document.getElementById('btn-delete-notebook');
   const grid = document.getElementById('notebook-grid');
   const emptyBox = document.getElementById('notebook-empty');
   const countEl = document.getElementById('notebook-count');
@@ -77,7 +105,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const practiceBtn = document.getElementById('btn-practice-notebook');
 
   const renderWords = (filter = '') => {
-    const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
+    const list = getWords();
+    if (deleteNotebookBtn) {
+      deleteNotebookBtn.disabled = list.length > 0;
+      const message = 'Chuyển hoặc xóa hết từ trước khi xóa sổ tay.';
+      deleteNotebookBtn.title = list.length ? message : '';
+      if (list.length) deleteNotebookBtn.setAttribute('aria-label', message);
+      else deleteNotebookBtn.removeAttribute('aria-label');
+    }
+    const counts = new Map();
+    for (const item of list) counts.set(String(item.notebook_id), (counts.get(String(item.notebook_id)) || 0) + 1);
+    document.querySelectorAll('[data-notebook-count]').forEach(node => {
+      node.textContent = counts.get(node.dataset.notebookCount) || 0;
+    });
     let filtered = list;
     if (filter.trim()) {
       const q = filter.trim().toLowerCase();
@@ -127,60 +167,64 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="font-size: 0.9rem; color: var(--text-secondary); margin-top: 0.75rem; line-height: 1.5;">
             ${item.definition || 'Chưa lưu giải nghĩa.'}
           </div>
+          ${current ? '' : `<p class="text-muted" style="font-size:.8rem; margin-top:.75rem;">${escape(notebooks.nameFor(raw.notebook_id))}</p>`}
         </div>
 
-        <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
+        <div class="notebook-word-actions">
           <a href="/dictionary?word=${encodeURIComponent(raw.word)}" style="font-size: 0.85rem; font-weight: 600;">
             Tra chi tiết →
           </a>
-          <button type="button" class="btn btn-ghost btn-sm text-danger btn-remove-word" data-word="${item.word}" style="color: var(--color-danger); font-size: 0.8rem;">
+          <button type="button" class="btn btn-ghost btn-sm" data-move-word="${item.word}">Chuyển sổ tay</button>
+          <button type="button" class="btn btn-ghost btn-sm text-danger" data-remove-word="${item.word}" data-notebook-id="${escape(raw.notebook_id)}" style="color: var(--color-danger); font-size: 0.8rem;">
             Xóa
           </button>
         </div>
       </div>
     `; }).join('');
 
-    // Attach remove handlers
-    grid.querySelectorAll('.btn-remove-word').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const word = btn.getAttribute('data-word');
-        if (await window.HoaNguDialog.confirm(`Bạn có chắc chắn muốn xóa "${word}" khỏi sổ tay?`)) {
-          await window.HoaNguNotebook.remove(word);
-          renderWords(searchInput.value);
-        }
-      });
-    });
   };
 
-  renderWords();
-  let legacyWords = [];
-  try {
-    const stored = JSON.parse(localStorage.getItem('hoangu_saved_words') || '[]');
-    if (Array.isArray(stored)) legacyWords = stored;
-  } catch (_) { /* Local storage may be unavailable. */ }
-  const legacyBox = document.getElementById('legacy-notebook');
-  const importButton = document.getElementById('btn-import-legacy');
-  if (legacyWords.length) legacyBox.style.display = 'block';
-  importButton.addEventListener('click', async () => {
-    if (!await window.HoaNguDialog.confirm('Nhập sổ tay trên trình duyệt này vào tài khoản đang đăng nhập?')) return;
-    importButton.disabled = true;
-    try {
-      window.HoaNguNotebook.items = await window.HoaNguAccount.request('/account/words/import', 'POST', {words: legacyWords});
-      legacyBox.style.display = 'none';
-      try { localStorage.removeItem('hoangu_saved_words'); } catch (_) {}
+  grid.addEventListener('click', async event => {
+    const move = event.target.closest('[data-move-word]');
+    if (move) {
+      const previousCount = notebooks.notebooks.length;
+      await notebooks.save(move.dataset.moveWord);
+      if (!current && previousCount !== notebooks.notebooks.length) return location.reload();
       renderWords(searchInput.value);
-      window.HoaNguUI.showToast('Đã nhập sổ tay cũ vào tài khoản.', 'success');
-    } catch (error) { window.HoaNguUI.showToast(error.message, 'error'); }
-    finally { importButton.disabled = false; }
+      return;
+    }
+    const remove = event.target.closest('[data-remove-word]');
+    if (remove && await window.HoaNguDialog.confirm(`Xóa “${remove.dataset.removeWord}” khỏi sổ tay?`)) {
+      await notebooks.remove(remove.dataset.removeWord, Number(remove.dataset.notebookId));
+      renderWords(searchInput.value);
+    }
+  });
+  document.getElementById('btn-create-notebook')?.addEventListener('click', async () => {
+    if (await notebooks.editNotebook()) location.reload();
+  });
+  document.getElementById('btn-edit-notebook')?.addEventListener('click', async () => {
+    if (await notebooks.editNotebook(current)) location.reload();
+  });
+  deleteNotebookBtn?.addEventListener('click', async () => {
+    if (!await window.HoaNguDialog.confirm(`Xóa sổ tay “${current.name}”?`)) return;
+    deleteNotebookBtn.disabled = true;
+    try {
+      await window.HoaNguAccount.request(`/account/notebooks/${current.id}`, 'DELETE');
+      location.assign(@json(route('notebooks.index')));
+    } catch (error) {
+      window.HoaNguUI.showToast(error.message, 'error');
+      deleteNotebookBtn.disabled = false;
+    }
   });
 
+  renderWords();
   if (searchInput) {
     searchInput.addEventListener('input', () => renderWords(searchInput.value));
   }
 
   if (exportBtn) {
     exportBtn.addEventListener('click', () => {
-      const list = window.HoaNguNotebook ? window.HoaNguNotebook.getAll() : [];
+      const list = getWords();
       if (list.length === 0) return;
       const text = list.map(item => `${item.word}\t${item.pinyin || ''}\t${item.definition || ''}`).join('\n');
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });

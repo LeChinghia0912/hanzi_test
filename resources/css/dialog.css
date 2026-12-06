@@ -30,4 +30,16 @@
 .app-dialog-accept { background: var(--control-accent, #304574); border-color: transparent; color: #fff; }
 .app-dialog-button:hover { filter: brightness(.95); }
 .app-dialog-button:focus-visible { outline: 3px solid var(--border-focus, #0284c7); outline-offset: 3px; }
+.app-dialog-button:disabled { opacity: .6; cursor: wait; }
+.notebook-dialog-field { display: grid; gap: .3rem; margin-top: 1rem; }
+.notebook-dialog-field[hidden] { display: none; }
+.notebook-dialog-field .search-input {
+    width: 100%;
+    min-height: 44px;
+    padding: .55rem .75rem;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+}
+#notebook-dialog-error { margin-top: .75rem; color: var(--color-danger); }
 @media (max-width: 420px) { .app-dialog-actions > button { flex: 1; } }

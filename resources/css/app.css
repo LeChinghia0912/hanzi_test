@@ -1986,6 +1986,32 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .flashcard-face { padding: 4rem 1.25rem 2rem; overflow-y: auto; }
 .flashcard-hanzi { font-size: clamp(2.75rem, 10vw, 4.5rem); overflow-wrap: anywhere; }
 #notebook-actions { flex-wrap: wrap; }
+.notebook-title { font-size: 2rem; overflow-wrap: anywhere; }
+.notebook-collection { margin-bottom: 2.25rem; }
+.notebook-collection h2 { margin-bottom: 1rem; }
+.notebook-collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 1rem;
+}
+.notebook-collection-card {
+  display: grid;
+  align-content: start;
+  gap: .4rem;
+  padding: 1rem 1.25rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.notebook-collection-card h3 { font-size: 1.05rem; }
+.notebook-word-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .7rem;
+  margin-top: 1.25rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border-subtle);
+}
 .site-footer { width: calc(100% - 2 * var(--page-gutter)); max-width: 1360px; margin: auto auto 1rem; padding: clamp(1.5rem, 3vw, 2.5rem); }
 .footer-grid { grid-template-columns: 1.1fr .8fr 1.4fr 1fr 162px; gap: clamp(1rem, 2vw, 2rem); min-height: 0; }
 .footer-grid > * { min-width: 0; }
