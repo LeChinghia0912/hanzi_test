@@ -17,7 +17,8 @@ class AdminVocabularyController extends Controller
         $import = $request->filled('preview')
             ? VocabularyImport::where('user_id', $request->user()->id)->findOrFail($request->query('preview')) : null;
         $history = VocabularyImport::where('user_id', $request->user()->id)->whereNotNull('imported_at')->latest()->limit(10)->get();
-        $existing = $import ? Word::whereIn('simplified', array_column($import->payload['words'], 'word'))->pluck('simplified')->all() : [];
+        $existing = $import && !$import->imported_at
+            ? Word::whereIn('simplified', array_column($import->payload['words'], 'word'))->pluck('simplified')->all() : [];
         return response()->view('pages.admin.vocabulary', compact('import', 'history', 'existing'))
             ->header('X-Robots-Tag', 'noindex, nofollow');
     }
@@ -36,7 +37,7 @@ class AdminVocabularyController extends Controller
     public function store(Request $request, string $id, VocabularyImportService $service)
     {
         $service->commit($id, $request->user()->id);
-        return redirect()->route('admin.vocabulary', ['preview' => $id])->with('status', 'Đã nhập từ vựng vào cơ sở dữ liệu.');
+        return redirect()->route('admin.vocabulary', ['preview' => $id])->with('status', 'Đã xử lý file Excel.');
     }
 
     public function storeManual(Request $request, ManualVocabularyImportService $service)

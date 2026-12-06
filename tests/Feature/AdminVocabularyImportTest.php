@@ -45,10 +45,10 @@ class AdminVocabularyImportTest extends TestCase
     private function sample(): array
     {
         return [['STT', 'TỪ VỰNG', 'PINYIN', 'NHẬP ĐÁP ÁN', 'KẾT QUẢ', 'ĐÁP ÁN CHÍNH XÁC'],
-            ['1', '接', 'jiē', 'đáp án không dùng', 'SAI', 'đón'],
-            ['2', '接', 'jiē', 'bỏ qua', 'ĐÚNG', 'nhận'],
-            ['3', '拍照', 'pāi zhào', '', 'SAI', 'chụp ảnh'],
-            ['4', '拍照', 'pāi zhào', '', 'ĐÚNG', 'chụp ảnh']];
+            ['1', '试录甲', 'shì lù jiǎ', 'đáp án không dùng', 'SAI', 'đón'],
+            ['2', '试录甲', 'shì lù jiǎ', 'bỏ qua', 'ĐÚNG', 'nhận'],
+            ['3', '试录乙', 'shì lù yǐ', '', 'SAI', 'chụp ảnh'],
+            ['4', '试录乙', 'shì lù yǐ', '', 'ĐÚNG', 'chụp ảnh']];
     }
 
     private function admin(): User
@@ -59,11 +59,13 @@ class AdminVocabularyImportTest extends TestCase
         return $user;
     }
 
-    private function preview(array $rows = null): VocabularyImport
+    private function preview(?array $rows = null, string $title = 'Bộ kiểm thử Excel'): VocabularyImport
     {
-        $this->post(route('admin.vocabulary.preview'), ['file' => $this->workbook($rows ?? $this->sample()),
-            'title' => 'Bộ kiểm thử Excel', 'level' => 3])->assertSessionHasNoErrors()->assertRedirect();
-        return VocabularyImport::where('user_id', auth()->id())->latest()->firstOrFail();
+        $response = $this->post(route('admin.vocabulary.preview'), ['file' => $this->workbook($rows ?? $this->sample()),
+            'title' => $title, 'level' => 3])->assertSessionHasNoErrors()->assertRedirect();
+        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+
+        return VocabularyImport::where('user_id', auth()->id())->findOrFail($query['preview']);
     }
 
     public function test_admin_only_on_all_endpoints()
@@ -181,16 +183,21 @@ class AdminVocabularyImportTest extends TestCase
         $this->assertSame($before, Word::count());
         $this->assertCount(2, $import->payload['words']);
         $this->assertSame(['đón', 'nhận'], $import->payload['words'][0]['meanings']);
-        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()->assertSee('Nhập 2 từ vào database')->assertDontSee('đáp án không dùng');
+        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()->assertSee('Nhập 2 từ mới')->assertDontSee('đáp án không dùng');
+        $again = $this->preview(null, 'Bộ kiểm thử Excel khác');
+        $this->get(route('admin.vocabulary', ['preview' => $again->id]))->assertOk()->assertSee('Nhập 2 từ mới');
         $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors()->assertRedirect();
-        $word = Word::where('simplified', '接')->firstOrFail();
+        $word = Word::where('simplified', '试录甲')->firstOrFail();
         $this->assertTrue($word->meanings()->where('definition_vi', 'nhận')->exists());
-        $counts = [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count()];
+        $counts = [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count(), Notebook::count()];
         $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors();
-        $again = $this->preview();
+        $this->get(route('admin.vocabulary', ['preview' => $again->id]))->assertOk()
+            ->assertSee('Tất cả từ trong file đã có trong từ điển.')->assertDontSee('Nhập 0 từ mới');
         $this->post(route('admin.vocabulary.import', $again->id))->assertSessionHasNoErrors();
-        $this->assertSame($counts, [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count()]);
-        $this->assertContains('接', array_column(app(HskVocabularyService::class)->words(3), 'word'));
+        $this->assertSame($counts, [Word::count(), DB::table('meanings')->count(), DB::table('notebook_words')->count(), Notebook::count()]);
+        $this->assertSame(2, $again->fresh()->result['skipped']);
+        $this->assertNull($again->fresh()->result['notebook_id']);
+        $this->assertContains($word->simplified, array_column(app(HskVocabularyService::class)->words(3), 'word'));
         $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()->assertSee('Đã xử lý 2 từ');
     }
 
@@ -216,13 +223,19 @@ class AdminVocabularyImportTest extends TestCase
     public function test_existing_dictionary_data_is_preserved()
     {
         $this->admin();
-        $word = Word::firstOrCreate(['simplified' => '接']);
-        $word->update(['pinyin' => 'existing pinyin', 'hsk_level' => 1, 'is_verified' => true]);
+        $word = Word::create(['simplified' => '试录甲', 'hsk_level' => 5, 'is_verified' => true]);
+        $word->meanings()->create(['definition_vi' => 'nghĩa có sẵn', 'order_num' => 1]);
+        $originalWord = $word->fresh()->getAttributes();
         $import = $this->preview();
+        $this->get(route('admin.vocabulary', ['preview' => $import->id]))->assertOk()
+            ->assertSee('Bỏ qua vì đã có')->assertSee('Nhập 1 từ mới');
         $this->post(route('admin.vocabulary.import', $import->id))->assertSessionHasNoErrors();
-        $this->assertSame('existing pinyin', $word->fresh()->pinyin);
-        $this->assertSame(1, $word->fresh()->hsk_level);
-        $this->assertTrue($word->fresh()->is_verified);
+        $this->assertSame($originalWord, $word->fresh()->getAttributes());
+        $this->assertSame(['nghĩa có sẵn'], $word->meanings()->pluck('definition_vi')->all());
+        $result = $import->fresh()->result;
+        $this->assertSame(1, $result['created']);
+        $this->assertSame(1, $result['skipped']);
+        $this->assertSame(['试录乙'], Notebook::findOrFail($result['notebook_id'])->words()->pluck('simplified')->all());
     }
 
     public function test_upload_validation_and_unrecognized_workbook()

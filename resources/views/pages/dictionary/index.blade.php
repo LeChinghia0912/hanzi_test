@@ -17,6 +17,9 @@
 </div>
 
 <div class="container dictionary-content{{ !empty($word) ? ' dictionary-content-compact' : '' }}">
+  @if($returnTo)
+    <a href="{{ $returnTo }}" class="btn btn-secondary btn-sm" style="margin-bottom:1rem;">← Quay lại danh sách từ</a>
+  @endif
   @if(!empty($error) && auth()->guest())
     <div class="state-box" style="border-color: var(--color-danger); background: var(--color-danger-light); color: var(--color-danger); margin-bottom: 2rem;">
       <div class="state-box-icon">⚠️</div>

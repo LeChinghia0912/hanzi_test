@@ -37,4 +37,14 @@ class HskVocabularyTest extends TestCase
         $this->getJson('/practice?level=99')->assertStatus(422);
         $this->get('/hsk/99')->assertNotFound();
     }
+
+    public function test_dictionary_detail_links_back_to_the_hsk_page_and_filters()
+    {
+        $returnTo = '/hsk/2?page=5&q=t%E1%BB%AB&type=danh+t%E1%BB%AB';
+        $this->get(route('dictionary.index', ['word' => '学习', 'return_to' => $returnTo]))
+            ->assertOk()->assertSee('href="'.e($returnTo).'"', false)->assertSee('Quay lại danh sách từ');
+
+        $this->get(route('dictionary.index', ['word' => '学习', 'return_to' => '//example.com/hsk/2?page=5']))
+            ->assertOk()->assertDontSee('Quay lại danh sách từ');
+    }
 }

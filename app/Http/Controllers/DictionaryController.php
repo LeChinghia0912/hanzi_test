@@ -184,6 +184,10 @@ class DictionaryController extends Controller
         ]);
         $word = trim((string) $request->input('word', ''));
         $direction = $request->input('direction') ?? (preg_match('/\p{Latin}/u', $word) && !preg_match('/\p{Han}/u', $word) ? 'vi-zh' : 'zh-vi');
+        $returnTo = $request->query('return_to');
+        if (!is_string($returnTo) || !preg_match('#\A/hsk/[1-6](?:\?[^\x00-\x20\x7f]*)?\z#', $returnTo)) {
+            $returnTo = null;
+        }
         $data = null;
         $error = null;
         $matches = null;
@@ -196,7 +200,7 @@ class DictionaryController extends Controller
                     ->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
             }
 
-            return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+            return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction', 'returnTo'));
         }
 
         if (!empty($word)) {
@@ -219,13 +223,13 @@ class DictionaryController extends Controller
                         'meaning_vi' => $word->meanings->pluck('definition_vi')->filter()->unique()->implode('; '),
                     ];
                 })->values()->all());
-                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+                return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction', 'returnTo'));
             }
 
             if (!$localWord && !$request->boolean('detail')) {
                 $matches = $search->with(['meanings', 'partsOfSpeech'])->paginate(24)->withQueryString();
                 if ($matches->total() > 0) {
-                    return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+                    return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction', 'returnTo'));
                 }
             }
 
@@ -257,7 +261,7 @@ class DictionaryController extends Controller
             }
         }
 
-        return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction'));
+        return view('pages.dictionary.index', compact('word', 'data', 'error', 'matches', 'direction', 'returnTo'));
     }
 
     /**

@@ -37,14 +37,14 @@
   @endphp
   @if($typeOptions->isNotEmpty())
     <label for="hsk-type-filter" style="margin-left:16px;">Từ loại</label>
-    <select id="hsk-type-filter" style="padding:8px; background:var(--bg-input); color:var(--text-primary); border:1px solid var(--border-default); border-radius:8px;">
+    <select id="hsk-type-filter" autocomplete="off" style="padding:8px; background:var(--bg-input); color:var(--text-primary); border:1px solid var(--border-default); border-radius:8px;">
       <option value="">Tất cả từ loại</option>
       @foreach($typeOptions as $type)
         <option value="{{ $type }}">{{ $type }}</option>
       @endforeach
     </select>
   @endif
-  <input id="hsk-word-search" class="search-input" type="search" placeholder="Tìm trong danh sách từ…" style="display:block; width:100%; background:var(--bg-input); border:1px solid var(--border-default); border-radius:12px; padding:12px; margin:8px 0 20px;">
+  <input id="hsk-word-search" class="search-input" type="search" autocomplete="off" placeholder="Tìm trong danh sách từ…" style="display:block; width:100%; background:var(--bg-input); border:1px solid var(--border-default); border-radius:12px; padding:12px; margin:8px 0 20px;">
   <p id="hsk-search-count" class="text-secondary" aria-live="polite">{{ count($words) }} từ vựng</p>
   @if(empty($words))
     <p class="state-box">Danh mục này chưa có từ vựng.</p>
@@ -76,7 +76,7 @@
         </div>
 
         <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;">
-          <a href="{{ url('/dictionary?word=' . urlencode($item['word'])) }}" style="font-size: 0.85rem; font-weight: 600;">
+          <a href="{{ route('dictionary.index', ['word' => $item['word']]) }}" data-hsk-detail style="font-size: 0.85rem; font-weight: 600;">
             Tra chi tiết →
           </a>
           <button type="button" class="btn btn-ghost btn-sm btn-save-quick" data-word="{{ $item['word'] }}" data-pinyin="{{ $item['pinyin'] }}" data-meaning="{{ $item['meaning'] }}" title="Lưu từ">
@@ -100,16 +100,38 @@ document.addEventListener('DOMContentLoaded', () => {
   const cards = Array.from(document.querySelectorAll('.hsk-word-card'));
   const pagination = document.getElementById('hsk-pagination');
   const pageSize = 24;
-  let currentPage = 1;
+  const listUrl = new URL(window.location.href);
+  const requestedPage = Number(listUrl.searchParams.get('page'));
+  let currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   let filteredCards = cards;
+  searchInput.value = listUrl.searchParams.get('q') ?? '';
+  if (typeFilter && listUrl.searchParams.has('type')) {
+    typeFilter.value = listUrl.searchParams.get('type');
+    if (typeFilter.selectedIndex < 0) typeFilter.value = '';
+  }
 
   const renderPage = () => {
     const total = filteredCards.length;
     const pageCount = Math.ceil(total / pageSize);
     currentPage = Math.max(1, Math.min(currentPage, pageCount));
     const start = (currentPage - 1) * pageSize;
+    const params = listUrl.searchParams;
+    currentPage > 1 ? params.set('page', currentPage) : params.delete('page');
+    searchInput.value ? params.set('q', searchInput.value) : params.delete('q');
+    typeFilter?.value ? params.set('type', typeFilter.value) : params.delete('type');
+    if (listUrl.href !== window.location.href) {
+      window.history.replaceState(window.history.state, '', listUrl);
+    }
+    const returnTo = listUrl.pathname + listUrl.search;
+
     cards.forEach(card => { card.style.display = 'none'; });
-    filteredCards.slice(start, start + pageSize).forEach(card => { card.style.display = 'flex'; });
+    filteredCards.slice(start, start + pageSize).forEach(card => {
+      card.style.display = 'flex';
+      const link = card.querySelector('[data-hsk-detail]');
+      const detailUrl = new URL(link.href);
+      detailUrl.searchParams.set('return_to', returnTo);
+      link.href = detailUrl.href;
+    });
     document.getElementById('hsk-search-count').textContent = total
       ? `Hiển thị ${start + 1}–${Math.min(start + pageSize, total)} / ${total} từ vựng`
       : '0 từ vựng';
@@ -157,11 +179,14 @@ document.addEventListener('DOMContentLoaded', () => {
     filteredCards = cards.filter(card =>
       normalize(card.dataset.search).includes(query) && (!type || JSON.parse(card.dataset.types).includes(type))
     );
-    currentPage = 1;
     renderPage();
   };
-  searchInput.addEventListener('input', filterWords);
-  if (typeFilter) typeFilter.addEventListener('change', filterWords);
+  const resetPageAndFilter = () => {
+    currentPage = 1;
+    filterWords();
+  };
+  searchInput.addEventListener('input', resetPageAndFilter);
+  if (typeFilter) typeFilter.addEventListener('change', resetPageAndFilter);
   filterWords();
   document.querySelectorAll('.btn-save-quick').forEach(btn => {
     const word = btn.getAttribute('data-word');

@@ -26,23 +26,46 @@
         <button type="submit" class="btn btn-primary" data-busy-label="Đang đọc Excel…">Phân tích và xem trước</button>
       </form>
     </section>
-    <aside class="admin-panel admin-guide"><h2>Dữ liệu sẽ được lấy</h2><dl><dt>TỪ VỰNG / CHỮ HÁN</dt><dd>Chữ Hán trong từ điển</dd><dt>PINYIN / PHIÊN ÂM</dt><dd>Phiên âm có dấu</dd><dt>ĐÁP ÁN CHÍNH XÁC / NGHĨA</dt><dd>Nghĩa tiếng Việt</dd></dl><div class="admin-guide-note">Bỏ qua STT, NHẬP ĐÁP ÁN, KẾT QUẢ đúng/sai và các cột phụ.</div><p>Từ đã có: giữ Pinyin hiện tại, bổ sung nghĩa mới. Bộ học dùng Pinyin và nghĩa từ file. Nhập lại cùng tên bộ và cấp độ sẽ cập nhật bộ đó.</p></aside>
+    <aside class="admin-panel admin-guide"><h2>Dữ liệu sẽ được lấy</h2><dl><dt>TỪ VỰNG / CHỮ HÁN</dt><dd>Chữ Hán trong từ điển</dd><dt>PINYIN / PHIÊN ÂM</dt><dd>Phiên âm có dấu</dd><dt>ĐÁP ÁN CHÍNH XÁC / NGHĨA</dt><dd>Nghĩa tiếng Việt</dd></dl><div class="admin-guide-note">Bỏ qua STT, NHẬP ĐÁP ÁN, KẾT QUẢ đúng/sai và các cột phụ.</div><p>Hệ thống bỏ qua từ đã có trong từ điển. Chỉ từ mới được thêm vào bộ học theo tên và cấp độ đã chọn.</p></aside>
   </div>
   @if($import)
     <section class="admin-panel admin-preview" aria-labelledby="preview-title">
-      <div class="admin-heading"><div><span class="admin-eyebrow">{{ $import->imported_at ? 'ĐÃ LƯU' : 'BẢN XEM TRƯỚC' }} · HSK {{ $import->level }}</span><h2 id="preview-title">{{ $import->title }}</h2><p class="admin-secondary">{{ $import->filename }}</p></div>@if($import->imported_at)<a href="{{ url('/hsk/'.$import->level) }}" class="btn btn-primary">Mở bộ học HSK {{ $import->level }}</a>@endif</div>
+      <div class="admin-heading"><div><span class="admin-eyebrow">{{ $import->imported_at ? 'ĐÃ XỬ LÝ' : 'BẢN XEM TRƯỚC' }} · HSK {{ $import->level }}</span><h2 id="preview-title">{{ $import->title }}</h2><p class="admin-secondary">{{ $import->filename }}</p></div>@if($import->imported_at && $import->result['notebook_id'])<a href="{{ url('/hsk/'.$import->level) }}" class="btn btn-primary">Mở bộ học HSK {{ $import->level }}</a>@endif</div>
       @php($payload = $import->payload)
-      <div class="admin-stats"><div><strong>{{ $payload['total_rows'] }}</strong><span>Dòng dữ liệu</span></div><div><strong>{{ count($payload['words']) }}</strong><span>Từ sau khi gộp</span></div><div><strong>{{ $import->imported_at ? $import->result['created'] : count($payload['words']) - count($existing) }}</strong><span>{{ $import->imported_at ? 'Từ đã tạo mới' : 'Từ mới dự kiến' }}</span></div><div><strong>{{ count($payload['errors']) }}</strong><span>Dòng cần sửa</span></div></div>
-      @if($import->imported_at)<div class="admin-notice" role="status">Đã xử lý {{ $import->result['total'] }} từ: tạo {{ $import->result['created'] }} từ mới, dùng lại {{ $import->result['existing'] }} từ có sẵn và thêm {{ $import->result['meanings'] }} nghĩa. Dữ liệu đã có trong từ điển, HSK, Flashcards và luyện tập.</div>@else<p class="admin-secondary">Chưa lưu vào kho từ vựng. Bản xem trước có hiệu lực 2 giờ; cấp độ lấy theo lựa chọn của bạn.</p>@endif
+      @php($newCount = $import->imported_at ? $import->result['created'] : count($payload['words']) - count($existing))
+      <div class="admin-stats"><div><strong>{{ $payload['total_rows'] }}</strong><span>Dòng dữ liệu</span></div><div><strong>{{ count($payload['words']) }}</strong><span>Từ sau khi gộp</span></div><div><strong>{{ $newCount }}</strong><span>{{ $import->imported_at ? 'Từ đã tạo mới' : 'Từ mới dự kiến' }}</span></div><div><strong>{{ count($payload['errors']) }}</strong><span>Dòng cần sửa</span></div></div>
+      @if($import->imported_at)
+        <div class="admin-notice" role="status">
+          Đã xử lý {{ $import->result['total'] }} từ. Tạo {{ $newCount }} từ mới và thêm {{ $import->result['meanings'] }} nghĩa.
+          @if(isset($import->result['skipped']))
+            Bỏ qua {{ $import->result['skipped'] }} từ đã có.
+          @else
+            Dùng lại {{ $import->result['existing'] }} từ có sẵn.
+          @endif
+        </div>
+      @else
+        <p class="admin-secondary">Bản xem trước có hiệu lực 2 giờ. Bỏ qua {{ count($existing) }} từ đã có trong từ điển.</p>
+      @endif
       <p class="admin-secondary">@foreach($payload['sheets'] as $sheet){{ $sheet['name'] }}: {{ $sheet['recognized'] ? $sheet['rows'].' dòng' : 'bỏ qua' }}{{ !$loop->last ? ' · ' : '' }}@endforeach</p>
       @if($payload['errors'])<div class="admin-notice admin-error" role="alert"><strong>Sửa các dòng sau trong Excel rồi tải lại. Chưa có từ nào được nhập.</strong><ul>@foreach($payload['errors'] as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
       @if($payload['warnings'])<details class="admin-warnings" open><summary>{{ count($payload['warnings']) }} lưu ý khi đọc file</summary><ul>@foreach($payload['warnings'] as $warning)<li>{{ $warning }}</li>@endforeach</ul></details>@endif
       <div class="admin-table-tools"><label for="preview-search">Tìm trong bản xem trước</label><input id="preview-search" type="search" placeholder="Nhập chữ Hán, Pinyin hoặc nghĩa…"><span id="preview-count" aria-live="polite"></span></div>
-      <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Danh sách từ vựng xem trước"><table class="admin-table"><thead><tr><th scope="col">Nguồn</th><th scope="col">Chữ Hán</th><th scope="col">Pinyin</th><th scope="col">Nghĩa tiếng Việt</th><th scope="col">Trong từ điển</th></tr></thead><tbody id="preview-rows">@foreach($payload['words'] as $item)<tr><td>{{ $item['location'] }}</td><td class="admin-hanzi" lang="zh">{{ $item['word'] }}</td><td>{{ $item['pinyin'] }}</td><td>{{ implode('; ', $item['meanings']) }}</td><td><span class="admin-tag">{{ in_array($item['word'], $existing, true) ? 'Đã có' : 'Tạo mới' }}</span></td></tr>@endforeach</tbody></table></div>
+      <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Danh sách từ vựng trong file"><table class="admin-table"><thead><tr><th scope="col">Nguồn</th><th scope="col">Chữ Hán</th><th scope="col">Pinyin</th><th scope="col">Nghĩa tiếng Việt</th>@unless($import->imported_at)<th scope="col">Thao tác</th>@endunless</tr></thead><tbody id="preview-rows">@foreach($payload['words'] as $item)<tr><td>{{ $item['location'] }}</td><td class="admin-hanzi" lang="zh">{{ $item['word'] }}</td><td>{{ $item['pinyin'] }}</td><td>{{ implode('; ', $item['meanings']) }}</td>@unless($import->imported_at)<td><span class="admin-tag">{{ in_array($item['word'], $existing, true) ? 'Bỏ qua vì đã có' : 'Tạo mới' }}</span></td>@endunless</tr>@endforeach</tbody></table></div>
       <p id="preview-empty" hidden>Không tìm thấy từ phù hợp.</p>
       <div class="admin-pagination" id="preview-pagination" hidden><button type="button" class="btn btn-secondary" id="preview-prev">Trang trước</button><span id="preview-page" aria-live="polite"></span><button type="button" class="btn btn-secondary" id="preview-next">Trang sau</button></div>
       @unless($import->imported_at)
-      <div class="admin-commit"><p>Nhập toàn bộ {{ count($payload['words']) }} từ hợp lệ vào bộ HSK {{ $import->level }}. Bộ này sẽ hiển thị công khai trong phần học HSK.</p><form method="POST" action="{{ route('admin.vocabulary.import', $import->id) }}" data-import-form>@csrf<button class="btn btn-primary" type="submit" data-busy-label="Đang lưu dữ liệu…" {{ $payload['errors'] || !$payload['words'] || $import->expires_at->isPast() ? 'disabled' : '' }}>Nhập {{ count($payload['words']) }} từ vào database</button></form>@if($import->expires_at->isPast())<p class="admin-error-text">Bản xem trước hết hạn. Vui lòng tải lại file.</p>@endif</div>
+      <div class="admin-commit">
+        @if($newCount)
+          <p>Thêm từ mới vào bộ HSK {{ $import->level }}.</p>
+          <form method="POST" action="{{ route('admin.vocabulary.import', $import->id) }}" data-import-form>
+            @csrf
+            <button class="btn btn-primary" type="submit" data-busy-label="Đang lưu dữ liệu…" {{ $payload['errors'] || $import->expires_at->isPast() ? 'disabled' : '' }}>Nhập {{ $newCount }} từ mới</button>
+          </form>
+        @elseif(!$payload['errors'])
+          <p>Tất cả từ trong file đã có trong từ điển.</p>
+        @endif
+        @if($import->expires_at->isPast())<p class="admin-error-text">Bản xem trước hết hạn. Vui lòng tải lại file.</p>@endif
+      </div>
       @endunless
     </section>
   @endif
