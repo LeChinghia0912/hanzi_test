@@ -14,6 +14,32 @@ class AccountTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_a_word_remembered_in_the_notebook_counts_toward_hsk_for_its_owner()
+    {
+        $word = '你好';
+        $this->mock(HskVocabularyService::class, function ($mock) use ($word) {
+            $mock->shouldReceive('words')->with(2)
+                ->andReturn([['word' => $word, 'pinyin' => 'nǐ hǎo', 'meaning' => 'Xin chào']]);
+            $mock->shouldReceive('words')->andReturn([])->byDefault();
+        });
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+
+        $this->actingAs($owner)->postJson('/account/progress', [
+            'word' => $word, 'level' => 0, 'remembered' => true,
+        ])->assertOk();
+        $this->get('/flashcards?source=hsk&level=2')->assertOk()->assertViewHas('flashcardProgress', [
+            ['word' => $word, 'level' => 0, 'remembered' => true],
+        ]);
+        $this->get('/dashboard')->assertOk()
+            ->assertViewHas('levels', fn ($levels) => $levels[1]['remembered'] === 1);
+
+        $this->actingAs($other)->get('/flashcards?source=hsk&level=2')->assertOk()
+            ->assertViewHas('flashcardProgress', []);
+        $this->get('/dashboard')->assertOk()
+            ->assertViewHas('levels', fn ($levels) => $levels[1]['remembered'] === 0);
+    }
+
     public function test_guests_are_blocked_from_personal_pages_and_mutations()
     {
         foreach (['/notebooks', '/flashcards', '/practice', '/dashboard', '/profile'] as $path) {

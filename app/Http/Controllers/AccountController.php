@@ -131,13 +131,14 @@ class AccountController extends Controller
         ]);
         $userId = $request->user()->id;
         $savedCount = DB::table('saved_words')->where('user_id', $userId)->count();
-        $progress = DB::table('learning_progress')->where('user_id', $userId)->get();
+        $rememberedWords = DB::table('learning_progress')->where('user_id', $userId)
+            ->where('remembered', true)->distinct()->pluck('word')->all();
         $levels = [];
         $catalogWords = [];
         foreach (range(1, 6) as $level) {
             $catalogWords[$level] = collect($service->words($level))->keyBy('word');
             $words = $catalogWords[$level]->keys()->all();
-            $levels[] = ['level' => $level, 'total' => count($words), 'remembered' => $progress->where('level', $level)->where('remembered', true)->whereIn('word', $words)->count()];
+            $levels[] = ['level' => $level, 'total' => count($words), 'remembered' => count(array_intersect($words, $rememberedWords))];
         }
         $memory = $request->input('memory') ?: 'all';
         $memoryLevel = $request->input('memory_level');
