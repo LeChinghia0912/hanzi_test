@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PartOfSpeech;
 use App\Services\DictionaryEntryService;
 use App\Services\VocabularyAiService;
 use Illuminate\Http\Client\ConnectionException;
@@ -35,16 +36,30 @@ class VocabularyAiController extends Controller
     public function explanation(Request $request, VocabularyAiService $service)
     {
         $input = $this->validateWord($request);
+        $request->validate(['include_details' => 'sometimes|boolean']);
+        $present = function (array $explanation) use ($request) {
+            $payload = ['explanation' => $explanation];
+            if ($request->boolean('include_details')) {
+                $senses = $explanation['senses'];
+                $payload['usage_html'] = view('components.dictionary-senses', ['senses' => $senses, 'examplesOnly' => false])->render();
+                $payload['examples_html'] = view('components.dictionary-senses', ['senses' => $senses, 'examplesOnly' => true])->render();
+                $payload['parts_of_speech_html'] = view('components.dictionary-part-of-speech', [
+                    'labels' => PartOfSpeech::labels(array_column($senses, 'part_of_speech')),
+                ])->render();
+            }
+
+            return $payload;
+        };
         $word = $this->entries->findWord($input['word']);
-        if ($word && $word->dictionary_explanation !== null) {
-            return response()->json(['explanation' => $word->dictionary_explanation]);
+        if ($word && !empty($word->dictionary_explanation['senses'])) {
+            return response()->json($present($word->dictionary_explanation));
         }
 
-        return $this->generate($word ? $this->entries->context($word) : $input, function ($context) use ($service, $word) {
+        return $this->generate($word ? $this->entries->explanationContext($word) : $input, function ($context) use ($service, $word) {
             $explanation = $service->explanation($context);
 
-            return $word && $explanation !== null ? $this->entries->remember($word, 'dictionary_explanation', $explanation) : $explanation;
-        }, 'explanation', 'giải nghĩa');
+            return $word && $explanation !== null ? $this->entries->saveExplanation($word, $explanation) : $explanation;
+        }, 'explanation', 'giải nghĩa', $present);
     }
 
     public function translation(Request $request, VocabularyAiService $service)

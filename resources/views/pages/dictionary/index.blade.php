@@ -113,8 +113,8 @@
           <a href="{{ route('dictionary.index', ['word' => $match->simplified, 'detail' => 1]) }}" class="card card-hover dictionary-match">
             <span class="hanzi">{{ $match->simplified }}</span>
             <span class="text-secondary">{{ $match->pinyin }}</span>
-            @foreach($match->partsOfSpeech as $type)
-              <span class="badge badge-pos">{{ $type->name }}</span>
+            @foreach($match->partOfSpeechLabels() as $pos)
+              <span class="badge badge-pos">{{ $pos }}</span>
             @endforeach
             <div class="text-secondary">{{ $match->meanings->pluck('definition_vi')->filter()->unique()->implode('; ') }}</div>
           </a>
@@ -185,93 +185,75 @@ document.addEventListener('DOMContentLoaded', () => {
     load();
   };
 
-  const loadExplanation = async panel => {
-    const { aiExplanation, word, pinyin, definition, level, state } = panel.dataset;
+  const loadExplanation = async (panels, activePanel, partsOfSpeech) => {
+    const { aiExplanation, word, pinyin, definition, level, state } = panels[0].dataset;
     if (state === 'loading' || state === 'loaded') return;
-
-    const retry = panel.querySelector('button');
-    const status = panel.querySelector('[role="status"]');
-    const content = panel.querySelector('[data-explanation-content]');
-    const loading = panel.querySelector('[data-loading]');
-    panel.dataset.state = 'loading';
-    retry.style.display = 'none';
-    loading.hidden = false;
-    status.textContent = 'Đang tải giải thích…';
+    const views = panels.map(panel => ({
+      key: panel.dataset.explanationView,
+      retry: panel.querySelector('[data-retry-explanation]'),
+      status: panel.querySelector('[role="status"]'),
+      content: panel.querySelector('[data-explanation-content]'),
+      loading: panel.querySelector('[data-loading]'),
+    }));
+    panels[0].dataset.state = 'loading';
+    views.forEach(({ retry, loading, status }) => {
+      retry.hidden = true;
+      loading.hidden = false;
+      status.textContent = 'Đang tải cách dùng và ví dụ theo từ loại…';
+    });
 
     try {
-      const { explanation } = await requestWithRetry(aiExplanation, { word, pinyin, definition, level: Number(level) }, status);
-      content.querySelector('[data-explanation-meaning]').textContent = explanation.meaning;
-      content.querySelector('[data-explanation-usage]').textContent = explanation.usage;
-      content.hidden = false;
-      panel.dataset.state = 'loaded';
-      status.textContent = '';
+      const response = await requestWithRetry(aiExplanation, {
+        word, pinyin, definition, level: Number(level), include_details: true,
+      }, activePanel.querySelector('[role="status"]'));
+      if (!views.every(({ key }) => typeof response[key] === 'string' && response[key])) {
+        throw new Error('Missing dictionary details');
+      }
+      views.forEach(({ key, content, status }) => {
+        content.innerHTML = response[key];
+        content.hidden = false;
+        status.textContent = '';
+      });
+      if (partsOfSpeech && response.parts_of_speech_html) {
+        const template = document.createElement('template');
+        template.innerHTML = response.parts_of_speech_html;
+        const knownLabels = new Set(Array.from(partsOfSpeech.children, badge => badge.dataset.partOfSpeech));
+        partsOfSpeech.append(...Array.from(template.content.children)
+          .filter(badge => !knownLabels.has(badge.dataset.partOfSpeech)));
+        partsOfSpeech.hidden = partsOfSpeech.childElementCount === 0;
+      }
+      panels[0].dataset.state = 'loaded';
     } catch (error) {
-      panel.dataset.state = 'error';
-      status.textContent = error.message.startsWith('Tính năng giải nghĩa AI ')
-        ? error.message.replace(' AI ', ' ') : 'Chưa tải được giải thích. Vui lòng thử lại.';
-      retry.style.display = '';
+      panels[0].dataset.state = 'error';
+      const message = error.message.startsWith('Tính năng giải nghĩa AI ')
+        ? error.message : 'Chưa tải được cách dùng và ví dụ. Vui lòng thử lại.';
+      views.forEach(({ status, retry }) => {
+        status.textContent = message;
+        retry.hidden = false;
+      });
     } finally {
-      loading.hidden = true;
-    }
-  };
-
-  const loadExamples = async panel => {
-    const { aiExamples, word, pinyin, definition, level, state } = panel.dataset;
-    if (state === 'loading' || state === 'loaded') return;
-
-    const status = panel.querySelector('[role="status"]');
-    const retry = panel.querySelector('button');
-    const list = panel.querySelector('[data-example-list]');
-    const template = panel.querySelector('template');
-    const loading = panel.querySelector('[data-loading]');
-    panel.dataset.state = 'loading';
-    retry.style.display = 'none';
-    loading.hidden = false;
-    status.textContent = 'Đang tải câu ví dụ…';
-
-    try {
-      const { examples } = await requestWithRetry(aiExamples, { word, pinyin, definition, level: Number(level) }, status);
-      list.replaceChildren(...examples.map(example => {
-        const row = template.content.cloneNode(true);
-        row.querySelector('[data-sentence-cn]').textContent = example.sentence_cn;
-        row.querySelector('[data-sentence-pinyin]').textContent = example.pinyin;
-        row.querySelector('[data-sentence-vi]').textContent = example.sentence_vi;
-        const audio = row.querySelector('.btn-audio');
-        audio.dataset.word = example.sentence_cn;
-        audio.setAttribute('aria-label', 'Nghe câu ví dụ ' + example.sentence_cn);
-        return row;
-      }));
-      panel.dataset.state = 'loaded';
-      status.textContent = '';
-    } catch (error) {
-      panel.dataset.state = 'error';
-      status.textContent = error.message.startsWith('Tính năng ví dụ AI ')
-        ? error.message.replace(' AI ', ' ') : 'Chưa tải được câu ví dụ. Vui lòng thử lại.';
-      retry.style.display = '';
-    } finally {
-      loading.hidden = true;
+      views.forEach(({ loading }) => { loading.hidden = true; });
     }
   };
 
   const initDictionaryResult = result => {
     const tabButtons = Array.from(result.querySelectorAll('.tab-btn'));
     const tabPanes = result.querySelectorAll('.tab-pane');
-    const explanation = result.querySelector('[data-ai-explanation]');
-    const examples = result.querySelector('[data-ai-examples]');
-    if (explanation) explanation.querySelector('button').addEventListener('click', () => loadExplanation(explanation));
-    if (examples) examples.querySelector('button').addEventListener('click', () => loadExamples(examples));
+    const explanations = Array.from(result.querySelectorAll('[data-ai-explanation]'));
+    const partsOfSpeech = result.querySelector('[data-word-parts-of-speech]');
+    explanations.forEach(panel => {
+      panel.querySelector('[data-retry-explanation]').addEventListener('click', () => loadExplanation(explanations, panel, partsOfSpeech));
+    });
 
     tabButtons.forEach(btn => {
       const targetPane = document.getElementById(btn.dataset.tab);
       btn.addEventListener('click', () => {
         tabButtons.forEach(button => button.classList.toggle('active', button === btn));
         tabPanes.forEach(pane => pane.style.display = pane === targetPane ? 'block' : 'none');
-        const explanationLoad = explanation && targetPane.contains(explanation) && !explanation.dataset.state
-          ? loadExplanation(explanation) : undefined;
-        if (examples && !examples.dataset.state && ('prefetchExamples' in btn.dataset || targetPane.contains(examples))) {
-          return loadExamples(examples);
+        const panel = explanations.find(panel => targetPane.contains(panel));
+        if (panel && !explanations[0].dataset.state) {
+          return loadExplanation(explanations, panel, partsOfSpeech);
         }
-        return explanationLoad;
       });
     });
     const initialTab = tabButtons.find(btn => window.location.hash === '#' + btn.dataset.tab)

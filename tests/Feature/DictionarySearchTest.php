@@ -42,6 +42,19 @@ class DictionarySearchTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_dictionary_header_displays_abbreviations_for_types_stored_in_meanings(): void
+    {
+        Http::fake();
+        $word = Word::create(['simplified' => '例测戊', 'pinyin' => 'lìcè wǔ', 'hsk_level' => 3]);
+        $word->meanings()->create(['definition_vi' => '(tính từ / động từ), phù hợp']);
+        $word->meanings()->create(['definition_vi' => '(khẩu ngữ), hợp hoàn cảnh']);
+
+        $this->get(route('dictionary.show', ['word' => $word->simplified]))->assertOk()
+            ->assertSeeInOrder(['HSK 3', 'aria-label="Từ loại"', '>adj.</span>', 'Tính từ', '>v.</span>', 'Động từ', 'aria-label="Thao tác nhanh"'], false)
+            ->assertDontSee('data-part-of-speech="khẩu ngữ"', false);
+        Http::assertNothingSent();
+    }
+
     public function test_dictionary_page_retries_temporary_remote_lookup_errors_once()
     {
         Http::fake(['https://dict.minhqnd.com/api/v1/lookup*' => Http::sequence()
@@ -75,11 +88,15 @@ class DictionarySearchTest extends TestCase
             'results' => [[
                 'lang_code' => 'zh',
                 'pinyin' => 'shìcún dīng',
-                'meanings' => [['definition' => 'mục nhập tự động']],
+                'meanings' => [
+                    ['definition' => 'mục nhập tự động', 'pos' => 'Danh từ'],
+                    ['definition' => 'mục nhập tự động', 'pos' => 'Động từ'],
+                ],
             ]],
         ])]);
 
-        $this->get(route('dictionary.index', ['word' => $hanzi]))->assertOk()->assertSee('mục nhập tự động');
+        $this->get(route('dictionary.index', ['word' => $hanzi]))->assertOk()
+            ->assertSee('mục nhập tự động')->assertSee('Danh từ')->assertSee('Động từ');
         $word = Word::where('simplified', $hanzi)->firstOrFail();
         $this->assertSame('dictionary_api', $word->source);
         $word->examples()->create([
@@ -88,6 +105,7 @@ class DictionarySearchTest extends TestCase
         ]);
         $word->relations()->create(['related_word' => '记录', 'source' => 'admin_manual']);
         $this->getJson('/api/v1/lookup?word='.urlencode($hanzi))->assertOk()
+            ->assertJsonPath('results.0.parts_of_speech', ['Danh từ', 'Động từ'])
             ->assertJsonPath('results.0.examples.0.sentence_vi', 'Tôi đã xem mục nhập tự động.');
         Http::assertSentCount(1);
 

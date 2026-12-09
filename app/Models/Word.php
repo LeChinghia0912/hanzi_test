@@ -48,6 +48,13 @@ class Word extends Model
         return $this->belongsToMany(PartOfSpeech::class, 'part_of_speech_word');
     }
 
+    public function partOfSpeechLabels(): array
+    {
+        $meaningLabels = $this->meanings->flatMap(fn (Meaning $meaning) => PartOfSpeech::forMeaning($meaning->pos, $meaning->definition_vi));
+
+        return PartOfSpeech::labels($this->partsOfSpeech->pluck('name')->concat($meaningLabels));
+    }
+
     /**
      * Danh sách câu ví dụ
      */

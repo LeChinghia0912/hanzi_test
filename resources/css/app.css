@@ -1040,6 +1040,24 @@ h4 {
     margin-top: 0.25rem;
 }
 
+.word-hero-labels,
+.word-hero-parts-of-speech:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.word-hero-labels { margin-top: .25rem; }
+
+.badge.word-hero-pos { text-transform: none; }
+
+.word-hero-pos-code {
+    border-inline-end: 1px solid var(--border-default);
+    padding-inline-end: .375rem;
+    font-weight: 750;
+}
+
 .word-pronounce-box {
     display: flex;
     flex-wrap: wrap;
@@ -1119,6 +1137,36 @@ h4 {
     color: var(--text-primary);
     font-weight: 500;
 }
+
+.dictionary-sense-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .625rem;
+    margin-bottom: .5rem;
+}
+
+.dictionary-explanation:not(:empty) { margin-block: .875rem; }
+[data-retry-explanation][hidden] { display: none; }
+.dictionary-senses-heading { margin-block: 1rem .5rem; }
+.dictionary-sense-group { overflow-wrap: anywhere; }
+
+.dictionary-sense { margin-top: .625rem; }
+.dictionary-sense + .dictionary-sense {
+    padding-top: .625rem;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.dictionary-sense-title h4,
+.dictionary-sense-notes dt { font-weight: 700; }
+
+.dictionary-sense-notes {
+    display: grid;
+    gap: .5rem;
+    margin: 0;
+}
+
+.dictionary-sense-notes dd { margin: 0; }
 
 /* ─── 13. STUDY HUB & CARDS GRID ─── */
 .hub-grid {

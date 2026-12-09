@@ -20,6 +20,26 @@ class VocabularyExampleTest extends TestCase
         ['sentence_cn' => '我学习中文。', 'pinyin' => 'Wǒ xuéxí Zhōngwén.', 'sentence_vi' => 'Tôi học tiếng Trung.'],
         ['sentence_cn' => '我们一起学习吧。', 'pinyin' => 'Wǒmen yìqǐ xuéxí ba.', 'sentence_vi' => 'Chúng ta cùng học nhé.'],
     ];
+    private const BOWL_EXPLANATION = ['senses' => [
+        [
+            'part_of_speech' => 'Danh từ', 'pinyin' => 'wǎn', 'meaning' => 'Cái bát hoặc chén.',
+            'usage' => 'Dùng để gọi tên đồ đựng thức ăn. Khi đếm số bát, đặt lượng từ 个 trước 碗.',
+            'pattern' => 'Số từ + 个 + 碗.',
+            'examples' => [
+                ['sentence_cn' => '请给我一个碗。', 'pinyin' => 'Qǐng gěi wǒ yí ge wǎn.', 'sentence_vi' => 'Cho tôi một cái bát.'],
+                ['sentence_cn' => '这个碗很漂亮。', 'pinyin' => 'Zhè ge wǎn hěn piàoliang.', 'sentence_vi' => 'Cái bát này rất đẹp.'],
+            ],
+        ],
+        [
+            'part_of_speech' => 'Lượng từ', 'pinyin' => 'wǎn', 'meaning' => 'Lượng đựng trong một bát.',
+            'usage' => 'Đặt sau số từ và trước tên món ăn hoặc thức uống khi tính theo từng bát.',
+            'pattern' => 'Số từ + 碗 + tên món.',
+            'examples' => [
+                ['sentence_cn' => '我想要一碗面。', 'pinyin' => 'Wǒ xiǎng yào yì wǎn miàn.', 'sentence_vi' => 'Tôi muốn một bát mì.'],
+                ['sentence_cn' => '他喝了两碗汤。', 'pinyin' => 'Tā hē le liǎng wǎn tāng.', 'sentence_vi' => 'Anh ấy uống hai bát canh.'],
+            ],
+        ],
+    ]];
 
     public function test_valid_examples_are_reused_for_the_same_word_and_level(): void
     {
@@ -89,12 +109,14 @@ class VocabularyExampleTest extends TestCase
     {
         $endpoint = '/dictionary/explanation';
         $word = ['word' => '碗', 'pinyin' => 'wǎn', 'definition' => 'bát chén', 'level' => 3];
-        $explanation = ['meaning' => '碗 chỉ cái bát hoặc chén dùng để đựng thức ăn.', 'usage' => '一碗饭 nghĩa là một bát cơm.'];
+        $explanation = self::BOWL_EXPLANATION;
+        $incomplete = $explanation;
+        array_pop($incomplete['senses'][1]['examples']);
 
         $this->postJson($endpoint, $word)->assertUnauthorized();
         $this->signIn();
         Http::fake([self::GEMINI_URL => Http::sequence()
-            ->push($this->completedResponse(['explanation' => ['meaning' => '', 'usage' => '']]))
+            ->push($this->completedResponse(['explanation' => $incomplete]))
             ->push($this->completedResponse(['explanation' => $explanation]))
             ->push($this->completedResponse())]);
 
@@ -110,8 +132,58 @@ class VocabularyExampleTest extends TestCase
 
             return $input['word'] === '碗' && $input['meaning_vi'] === 'bát chén'
                 && $schema['required'] === ['explanation']
-                && $schema['properties']['explanation']['required'] === ['meaning', 'usage'];
+                && $schema['properties']['explanation']['required'] === ['senses']
+                && $schema['properties']['explanation']['properties']['senses']['items']['properties']['examples']['minItems'] === 2;
         });
+    }
+
+    public function test_dictionary_groups_each_sense_and_upgrades_a_saved_explanation(): void
+    {
+        $word = Word::firstOrCreate(['simplified' => '碗'], ['pinyin' => 'wǎn']);
+        $word->dictionary_explanation = ['meaning' => 'Nghĩa đã lưu trước đây', 'usage' => 'Cách dùng đã lưu trước đây'];
+        $word->save();
+        $word->meanings()->create(['definition_vi' => 'bát chén', 'pos' => 'Danh từ']);
+        $type = \App\Models\PartOfSpeech::firstOrCreate(['name' => 'Lượng từ']);
+        $word->partsOfSpeech()->syncWithoutDetaching([$type->id]);
+
+        $url = route('dictionary.show', ['word' => $word->simplified]);
+        $this->get($url)->assertOk()->assertSee('Danh từ')->assertSee('Lượng từ')
+            ->assertSee('Cách dùng đã lưu trước đây')->assertSee('Đăng nhập để xem ví dụ theo từ loại');
+
+        $explanation = self::BOWL_EXPLANATION;
+        $explanation['senses'][] = array_replace($explanation['senses'][0], [
+            'meaning' => 'Phần thân lõm của vật có dạng bát.',
+            'examples' => [
+                ['sentence_cn' => '这把烟斗的碗很深。', 'pinyin' => 'Zhè bǎ yāndǒu de wǎn hěn shēn.', 'sentence_vi' => 'Bầu chiếc tẩu này rất sâu.'],
+                ['sentence_cn' => '烟斗的碗裂了。', 'pinyin' => 'Yāndǒu de wǎn liè le.', 'sentence_vi' => 'Bầu tẩu đã nứt.'],
+            ],
+        ]);
+        $this->signIn();
+        Http::fake([self::GEMINI_URL => Http::response($this->completedResponse(['explanation' => $explanation]))]);
+
+        $response = $this->postJson('/dictionary/explanation', ['word' => $word->simplified, 'level' => 0, 'include_details' => true])->assertOk();
+        $usage = $response->json('usage_html');
+        $examples = $response->json('examples_html');
+        $labels = $response->json('parts_of_speech_html');
+        $this->assertStringContainsString('>n.</span>', $labels);
+        $this->assertStringContainsString('>clf.</span>', $labels);
+        $this->assertSame(1, substr_count($labels, 'data-part-of-speech="danh từ"'));
+        $this->assertStringNotContainsString('Gemini gợi ý', $usage.$examples);
+        $this->assertSame(1, substr_count($usage, '<h3 class="badge badge-pos">Danh từ</h3>'));
+        $this->assertStringContainsString('Phần thân lõm của vật có dạng bát.', $usage);
+        $this->assertStringContainsString('Số từ + 碗 + tên món.', $usage);
+        $this->assertSame(6, substr_count($examples, 'class="btn-audio"'));
+        $this->assertStringContainsString('Tôi muốn một bát mì.', $examples);
+        $this->assertSame($explanation, $word->fresh()->dictionary_explanation);
+        Http::assertSent(fn (Request $request) => in_array('Lượng từ',
+            json_decode($request['contents'][0]['parts'][0]['text'], true)['parts_of_speech'], true));
+
+        auth()->forgetGuards();
+        $this->get($url)->assertOk()->assertSee('Ví dụ theo từ loại')->assertSee('Tā hē le liǎng wǎn tāng.')
+            ->assertSee('Phần thân lõm của vật có dạng bát.')->assertDontSee('data-ai-explanation=')
+            ->assertDontSee('Gemini gợi ý')->assertDontSee('data-retry-explanation aria-controls=', false)
+            ->assertDontSee('Cách dùng đã lưu trước đây');
+        Http::assertSentCount(1);
     }
 
     public function test_translation_accepts_both_directions_and_an_empty_result(): void
@@ -148,8 +220,7 @@ class VocabularyExampleTest extends TestCase
         $this->assertStringContainsString('liánluò', $html);
         $this->assertStringContainsString('liên lạc &lt;em&gt;', $html);
         $this->assertStringContainsString('data-ai-explanation="/dictionary/explanation"', $html);
-        $this->assertStringContainsString('data-ai-examples="/flashcards/examples"', $html);
-        $this->assertStringContainsString('data-prefetch-examples', $html);
+        $this->assertStringContainsString('data-explanation-view="examples_html"', $html);
         $this->assertStringContainsString('data-related-url="/dictionary/related-words"', $html);
         Http::assertSentCount(1);
     }
@@ -164,7 +235,10 @@ class VocabularyExampleTest extends TestCase
             ['sentence_cn' => '我记录试存丙。', 'pinyin' => 'Wǒ jìlù shìcún bǐng.', 'sentence_vi' => 'Tôi ghi lại mục minh họa.'],
             ['sentence_cn' => '我看了试存丙。', 'pinyin' => 'Wǒ kàn le shìcún bǐng.', 'sentence_vi' => 'Tôi đã xem mục minh họa.'],
         ];
-        $explanation = ['meaning' => 'Giải thích đã lưu', 'usage' => 'Cách dùng đã lưu'];
+        $explanation = ['senses' => [[
+            'part_of_speech' => 'Cụm từ', 'pinyin' => $translation['pinyin'], 'meaning' => 'Giải thích đã lưu',
+            'usage' => 'Cách dùng đã lưu', 'pattern' => 'Cấu trúc đã lưu', 'examples' => $examples,
+        ]]];
         $related = [['hanzi' => '记录', 'pinyin' => 'jìlù', 'meaning_vi' => 'ghi lại']];
         Http::fake([self::GEMINI_URL => Http::sequence()
             ->push($this->completedResponse(['translations' => [
@@ -193,6 +267,7 @@ class VocabularyExampleTest extends TestCase
             ->assertOk()->assertSeeInOrder(['试存丙', '试存乙'])->assertDontSee('data-dictionary-translation=');
         $this->get(route('dictionary.index', ['word' => $word->simplified, 'detail' => 1]))
             ->assertOk()->assertSee('Cách dùng đã lưu')->assertSee('记录')
+            ->assertSeeInOrder(['data-word-parts-of-speech', '>phr.</span>', 'Cụm từ', 'aria-label="Thao tác nhanh"'], false)
             ->assertSee('Wǒ jìlù shìcún bǐng.')->assertSee('Tôi đã xem mục minh họa.')
             ->assertDontSee('data-ai-examples=')->assertDontSee('data-ai-explanation=')->assertDontSee('data-related-url=');
         $this->postJson(self::ENDPOINT, $input)->assertOk()->assertExactJson(['examples' => $examples]);

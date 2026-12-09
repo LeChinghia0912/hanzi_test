@@ -12,6 +12,11 @@
     @foreach($data['results'] as $resultIdx => $result)
       @php
         $tabSuffix = $loop->first ? '' : '-' . $loop->iteration;
+        $meanings = $result['meanings'] ?? [];
+        $definition = implode('; ', array_column($meanings, 'definition'));
+        $meaningParts = collect($meanings)->flatMap(fn ($meaning) => \App\Models\PartOfSpeech::forMeaning($meaning['pos'] ?? null, $meaning['definition'] ?? null));
+        $partsOfSpeech = \App\Models\PartOfSpeech::labels(collect($result['parts_of_speech'] ?? [])
+          ->concat($meaningParts)->concat(array_column($result['explanation']['senses'] ?? [], 'part_of_speech')));
       @endphp
       <section class="dictionary-entry" data-dictionary-result>
       <div class="word-hero-card">
@@ -28,7 +33,7 @@
               </div>
             @endif
 
-            <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; flex-wrap: wrap;">
+            <div class="word-hero-labels">
               @if(!empty($result['hsk_level']))
                 <span class="badge badge-hsk-{{ $result['hsk_level'] }}">HSK {{ $result['hsk_level'] }}</span>
               @endif
@@ -40,6 +45,9 @@
               @endif
 
               <span class="badge badge-primary">{{ $result['lang_name'] ?? 'Tiếng Trung' }}</span>
+              <span class="word-hero-parts-of-speech" data-word-parts-of-speech role="group" aria-label="Từ loại" @if(!$partsOfSpeech) hidden @endif>
+                @include('components.dictionary-part-of-speech', ['labels' => $partsOfSpeech])
+              </span>
             </div>
           </div>
 
@@ -96,8 +104,8 @@
 
       <!-- Tabs Nav -->
       <div class="tabs-nav" role="tablist">
-          <button type="button" class="tab-btn active" data-tab="tab-meanings{{ $tabSuffix }}" data-prefetch-examples>
-          📖 Giải nghĩa chi tiết ({{ count($result['meanings'] ?? []) }})
+          <button type="button" class="tab-btn active" data-tab="tab-meanings{{ $tabSuffix }}">
+          📖 Giải nghĩa chi tiết
         </button>
         <button type="button" class="tab-btn" data-tab="tab-examples{{ $tabSuffix }}">
           💬 Câu ví dụ
@@ -111,16 +119,16 @@
 
       <!-- TAB CONTENT 1: Meanings -->
       <div id="tab-meanings{{ $tabSuffix }}" class="tab-pane active">
-        @if(!empty($result['meanings']))
-          @foreach($result['meanings'] as $mIdx => $m)
+        @if($meanings)
+          @foreach($meanings as $mIdx => $m)
             <div class="meaning-item">
               <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
                 <span style="font-weight: 800; color: var(--color-primary); font-size: 1rem;">
                   {{ $mIdx + 1 }}.
                 </span>
-                @if(!empty($m['pos']))
-                  <span class="badge badge-pos">{{ $m['pos'] }}</span>
-                @endif
+                @foreach(\App\Models\PartOfSpeech::labels([$m['pos'] ?? null]) as $pos)
+                  <span class="badge badge-pos">{{ $pos }}</span>
+                @endforeach
                 @if(!empty($m['sub_pos']))
                   <span class="badge badge-pos">{{ $m['sub_pos'] }}</span>
                 @endif
@@ -160,57 +168,31 @@
           </div>
         @endif
 
-        @if(!empty($result['explanation']))
-          <x-dictionary-explanation :word="$data['word']" :explanation="$result['explanation']"
-            :content-id="'word-explanation'.$tabSuffix" />
-        @elseif(preg_match('/\p{Han}/u', $data['word']))
-          @auth
-            <x-dictionary-explanation :word="$data['word']" :pinyin="$result['pinyin'] ?? ''"
-              :definition="implode('; ', array_column($result['meanings'] ?? [], 'definition'))"
-              :level="$result['hsk_level'] ?? 0" :content-id="'word-explanation'.$tabSuffix" />
-          @else
-            <div class="meaning-item">
-              <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-meanings' . $tabSuffix]) }}">Đăng nhập để xem giải thích</a>
-            </div>
-          @endauth
-        @endif
+        <x-dictionary-explanation :word="$data['word']" :pinyin="$result['pinyin'] ?? ''" :definition="$definition"
+          :level="$result['hsk_level'] ?? 0" :explanation="$result['explanation'] ?? null"
+          :tab-id="'tab-meanings'.$tabSuffix" :content-id="'word-explanation'.$tabSuffix" />
       </div>
 
       <!-- TAB CONTENT 2: Examples -->
       <div id="tab-examples{{ $tabSuffix }}" class="tab-pane" style="display: none;">
         @php
-          $examples = $result['examples'] ?? collect($result['meanings'] ?? [])
+          $examples = $result['examples'] ?? collect($meanings)
             ->filter(fn ($meaning) => !empty($meaning['example']))
             ->map(fn ($meaning) => [
-              'sentence_cn' => $meaning['example'], 'pinyin' => '', 'sentence_vi' => 'Ngữ cảnh: '.$meaning['definition'],
+              'sentence_cn' => $meaning['example'], 'pinyin' => $meaning['example_pinyin'] ?? '',
+              'sentence_vi' => $meaning['example_vi'] ?? '', 'pos' => $meaning['pos'] ?? null,
             ])->all();
         @endphp
+        <x-dictionary-explanation :word="$data['word']" :pinyin="$result['pinyin'] ?? ''" :definition="$definition"
+          :level="$result['hsk_level'] ?? 0" :explanation="$result['explanation'] ?? null"
+          :tab-id="'tab-examples'.$tabSuffix" :content-id="'word-examples'.$tabSuffix" :examples-only="true" />
         @if(!empty($examples))
+          <h2 class="meaning-def">Ví dụ trong mục từ</h2>
           @foreach($examples as $ex)
-            <x-dictionary-example :sentence="$ex['sentence_cn']" :pinyin="$ex['pinyin']" :translation="$ex['sentence_vi']" />
+            <x-dictionary-example :sentence="$ex['sentence_cn']" :pinyin="$ex['pinyin']" :translation="$ex['sentence_vi']"
+              :parts-of-speech="\App\Models\PartOfSpeech::labels([$ex['pos'] ?? null])" />
           @endforeach
-        @elseif(preg_match('/\p{Han}/u', $data['word']))
-          @auth
-            <div data-ai-examples="{{ route('vocabulary.examples', [], false) }}"
-                 data-word="{{ $data['word'] }}"
-                 data-pinyin="{{ mb_substr($result['pinyin'] ?? '', 0, 255) }}"
-                 data-definition="{{ mb_substr(implode('; ', array_column($result['meanings'] ?? [], 'definition')), 0, 500) }}"
-                 data-level="{{ max(0, min(6, (int) ($result['hsk_level'] ?? 0))) }}">
-              <p class="text-secondary" role="status" style="margin-bottom:.75rem;"></p>
-              <div class="skeleton" data-loading aria-hidden="true" hidden style="height:1rem; width:65%; margin-bottom:.75rem;"></div>
-              <button type="button" class="btn btn-outline btn-sm" style="display:none;">Thử lại</button>
-              <div data-example-list></div>
-              <template>
-                <x-dictionary-example />
-              </template>
-            </div>
-          @else
-            <div class="state-box">
-              <p class="text-muted">Đăng nhập để xem thêm câu ví dụ cho từ này.</p>
-              <a class="btn btn-outline btn-sm" href="{{ route('login', ['return_to' => request()->getRequestUri() . '#tab-examples' . $tabSuffix]) }}">Đăng nhập</a>
-            </div>
-          @endauth
-        @else
+        @elseif(!preg_match('/\p{Han}/u', $data['word']) && empty($result['explanation']['senses']))
           <div class="state-box">
             <div class="state-box-icon">💬</div>
             <p class="text-muted">Chưa có câu ví dụ riêng cho từ này.</p>

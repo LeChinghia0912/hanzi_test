@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Example;
+use App\Models\PartOfSpeech;
 use App\Models\Word;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -134,9 +135,11 @@ class DictionaryEntryService
                     continue;
                 }
                 $definition = trim($meaning['definition']);
-                $definitions[$definition] = $definitions[$definition] ?? [
+                $pos = is_string($meaning['pos'] ?? null) ? mb_substr(trim($meaning['pos']), 0, 50) : null;
+                $key = json_encode([$definition, $pos], JSON_THROW_ON_ERROR);
+                $definitions[$key] = $definitions[$key] ?? [
                     'definition_vi' => $definition,
-                    'pos' => is_string($meaning['pos'] ?? null) ? mb_substr($meaning['pos'], 0, 50) : null,
+                    'pos' => $pos,
                     'example' => is_string($meaning['example'] ?? null) ? trim($meaning['example']) : '',
                     'example_pinyin' => is_string($meaning['example_pinyin'] ?? null) ? trim($meaning['example_pinyin']) : null,
                     'example_vi' => is_string($meaning['example_vi'] ?? null) ? trim($meaning['example_vi']) : '',
@@ -169,11 +172,16 @@ class DictionaryEntryService
 
     public function examples(Word $word): array
     {
-        return $word->examples->map(fn (Example $example) => [
+        return $word->examples->map(fn (Example $example) => $this->exampleFields($example))->all();
+    }
+
+    private function exampleFields(Example $example): array
+    {
+        return [
             'sentence_cn' => $example->sentence_cn,
             'pinyin' => $example->sentence_pinyin ?? '',
             'sentence_vi' => $example->sentence_vi,
-        ])->all();
+        ];
     }
 
     public function saveExamples(Word $word, array $examples): array
@@ -265,9 +273,28 @@ class DictionaryEntryService
         return $word->fresh()->{$column} ?? $content;
     }
 
+    public function saveExplanation(Word $word, array $explanation): array
+    {
+        return DB::transaction(function () use ($word, $explanation) {
+            $current = Word::lockForUpdate()->find($word->id);
+            if (!$current) {
+                return $explanation;
+            }
+
+            if (empty($current->dictionary_explanation['senses'])) {
+                $current->dictionary_explanation = $explanation;
+                $current->save();
+            }
+
+            return $current->dictionary_explanation;
+        }, 3);
+    }
+
     public function detail(Word $word, array $related = []): array
     {
-        $word->loadMissing(['meanings.examples', 'examples', 'pronunciations', 'relations']);
+        $word->loadMissing(['meanings', 'partsOfSpeech', 'examples', 'pronunciations', 'relations']);
+        $examplesByMeaning = $word->examples->groupBy('meaning_id');
+        $partsByMeaning = $word->meanings->pluck('pos', 'id');
 
         return [
             'exists' => true,
@@ -280,13 +307,16 @@ class DictionaryEntryService
                 'pinyin' => $word->pinyin,
                 'sino_vietnamese' => $word->sino_vietnamese,
                 'hsk_level' => $word->hsk_level,
+                'parts_of_speech' => $word->partOfSpeechLabels(),
                 'audio' => $word->audio_url ?: '/api/v1/tts?word='.urlencode($word->simplified).'&lang=zh',
                 'explanation' => $word->dictionary_explanation,
-                'examples' => $this->examples($word),
+                'examples' => $word->examples->map(fn (Example $example) => $this->exampleFields($example) + [
+                    'pos' => $partsByMeaning->get($example->meaning_id),
+                ])->all(),
                 'meanings' => $word->meanings->map(fn ($meaning) => [
                     'pos' => $meaning->pos,
                     'definition' => $meaning->definition_vi,
-                    'example' => $meaning->examples->first()->sentence_cn ?? null,
+                    'example' => $examplesByMeaning->get($meaning->id)[0]->sentence_cn ?? null,
                 ])->all(),
                 'pronunciations' => $word->pronunciations->map->only(['ipa', 'region'])->all(),
                 'relations' => $word->relations->map->only(['related_word', 'relation_type'])->all(),
@@ -301,6 +331,18 @@ class DictionaryEntryService
             'pinyin' => $word->pinyin ?? '',
             'definition' => $word->meanings->pluck('definition_vi')->filter()->unique()->implode('; '),
             'level' => min(6, (int) $word->hsk_level),
+        ];
+    }
+
+    public function explanationContext(Word $word): array
+    {
+        return $this->context($word) + [
+            'parts_of_speech' => $word->partOfSpeechLabels(),
+            'known_meanings' => $word->meanings->filter(fn ($meaning) => filled($meaning->definition_vi))
+                ->map(fn ($meaning) => [
+                    'meaning_vi' => $meaning->definition_vi,
+                    'parts_of_speech' => PartOfSpeech::forMeaning($meaning->pos, $meaning->definition_vi),
+                ])->values()->all(),
         ];
     }
 
@@ -321,8 +363,10 @@ class DictionaryEntryService
         }
         if (!$word->meanings()->lockForUpdate()->get()->contains(fn ($meaning) => filled($meaning->definition_vi))) {
             foreach (array_slice($definitions, 0, 255) as $index => $definition) {
-                $meaning = $word->meanings()->firstOrCreate(['definition_vi' => $definition['definition_vi']], [
-                    'pos' => $definition['pos'] ?? null, 'source' => $source, 'order_num' => $index + 1,
+                $meaning = $word->meanings()->firstOrCreate([
+                    'definition_vi' => $definition['definition_vi'], 'pos' => $definition['pos'] ?? null,
+                ], [
+                    'source' => $source, 'order_num' => $index + 1,
                 ]);
                 if (!empty($definition['example'])) {
                     $sentence = $definition['example'];

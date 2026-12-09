@@ -51,224 +51,152 @@ test('a missing Vietnamese term renders a dictionary link for each suggested tra
   });
 });
 
-test('a Chinese fallback preloads examples from the meanings tab and reuses the in-flight result', async () => {
-  const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
-    .split('<script>')[1].split('</script>')[0];
-  const button = { style: {}, addEventListener() {} };
-  const html = '<section data-dictionary-result>联络 · liánluò · liên lạc</section>';
-  const usageText = {};
-  const explanationContent = { hidden: true, querySelector: () => usageText };
-  const context = { word: '联络', pinyin: 'liánluò', definition: 'liên lạc', level: '0' };
-  const explanation = {
-    dataset: { aiExplanation: '/dictionary/explanation', ...context },
-    querySelector: selector => ({
-      button, '[role="status"]': {}, '[data-loading]': {}, '[data-explanation-content]': explanationContent,
-    })[selector],
+const dictionaryScript = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
+  .split('<script>')[1].split('</script>')[0];
+const usageHtml = '<h3>Danh từ</h3><p>Đứng sau lượng từ.</p><h3>Lượng từ</h3>';
+const examplesHtml = '<h3>Danh từ</h3><p>请给我一个碗。</p><h3>Lượng từ</h3><p>我想要一碗面。</p>';
+const context = { word: '碗', pinyin: 'wǎn', definition: 'bát chén', level: '3' };
+
+function makeDictionaryResult() {
+  const makePanel = explanationView => {
+    const status = {};
+    const loading = { hidden: true };
+    const content = { hidden: true };
+    const retry = { hidden: true, addEventListener: (_, handler) => { retry.click = handler; } };
+    return {
+      status, loading, content, retry,
+      dataset: { aiExplanation: '/dictionary/explanation', explanationView, ...context },
+      querySelector: selector => ({
+        '[role="status"]': status, '[data-loading]': loading,
+        '[data-retry-explanation]': retry, '[data-explanation-content]': content,
+      })[selector],
+    };
   };
-  const exampleList = { replaceChildren: (...rows) => { exampleList.rows = rows; } };
-  const exampleFields = {
-    '[data-sentence-cn]': {}, '[data-sentence-pinyin]': {}, '[data-sentence-vi]': {},
-    '.btn-audio': { dataset: {}, setAttribute() {} },
-  };
-  const exampleTemplate = { content: { cloneNode: () => ({ querySelector: selector => exampleFields[selector] }) } };
-  const examples = {
-    dataset: { aiExamples: '/flashcards/examples', ...context },
-    querySelector: selector => ({
-      button, '[role="status"]': {}, '[data-loading]': {}, '[data-example-list]': exampleList, template: exampleTemplate,
-    })[selector],
-  };
-  const meaningPane = { style: {}, contains: node => node === explanation };
-  const examplePane = { style: {}, contains: node => node === examples };
+  const usage = makePanel('usage_html');
+  const examples = makePanel('examples_html');
+  const usagePane = { style: {}, contains: node => node === usage };
+  const examplesPane = { style: {}, contains: node => node === examples };
   const makeTab = (id, active) => ({
     dataset: { tab: id }, classList: { contains: () => active, toggle() {} },
     addEventListener(_, handler) { this.click = handler; },
   });
-  const meaningTab = makeTab('tab-meanings', true);
-  meaningTab.dataset.prefetchExamples = '';
-  const exampleTab = makeTab('tab-examples', false);
-  const result = {
-    querySelectorAll: selector => selector === '.tab-btn' ? [meaningTab, exampleTab] : [meaningPane, examplePane],
-    querySelector: selector => ({ '[data-ai-explanation]': explanation, '[data-ai-examples]': examples })[selector],
+  const usageTab = makeTab('tab-meanings', true);
+  const examplesTab = makeTab('tab-examples', false);
+  const partsOfSpeech = {
+    children: [],
+    hidden: true,
+    get childElementCount() { return this.children.length; },
+    append(...children) { this.children.push(...children); },
   };
+  const result = {
+    querySelector: selector => selector === '[data-word-parts-of-speech]' ? partsOfSpeech : null,
+    querySelectorAll: selector => ({
+      '.tab-btn': [usageTab, examplesTab], '.tab-pane': [usagePane, examplesPane], '[data-ai-explanation]': [usage, examples],
+    })[selector],
+  };
+  return { result, usageTab, examplesTab, usagePane, examplesPane, usage, examples, partsOfSpeech };
+}
+
+test('a Chinese fallback uses one in-flight request for usage and grouped examples', async () => {
+  const { result, usagePane, examplesPane, examplesTab, usage, examples, partsOfSpeech } = makeDictionaryResult();
+  const noun = { dataset: { partOfSpeech: 'danh từ' } };
+  const classifier = { dataset: { partOfSpeech: 'lượng từ' } };
+  partsOfSpeech.children.push(noun);
+  const html = '<section data-dictionary-result>碗</section>';
   const details = {
     hidden: true,
     querySelectorAll: selector => selector === '[data-dictionary-result]' && details.innerHTML === html ? [result] : [],
   };
-  const panel = {
-    dataset: { dictionaryTranslation: '/dictionary/translation', word: '联络', direction: 'zh-vi' },
+  const translation = {
+    dataset: { dictionaryTranslation: '/dictionary/translation', word: context.word, direction: 'zh-vi' },
     querySelector: selector => ({
-      '[role="status"]': {}, '[data-loading]': {}, button, '[data-translation-details]': details,
+      '[role="status"]': {}, '[data-loading]': {}, button: { style: {}, addEventListener() {} }, '[data-translation-details]': details,
     })[selector],
   };
   const requests = [];
-  let finishExamples;
-  vm.runInNewContext(source, {
+  let finishExplanation;
+  vm.runInNewContext(dictionaryScript, {
     document: {
-      querySelectorAll: selector => selector === '[data-dictionary-translation]' ? [panel] : [],
-      getElementById: id => ({ 'tab-meanings': meaningPane, 'tab-examples': examplePane })[id],
+      querySelectorAll: selector => selector === '[data-dictionary-translation]' ? [translation] : [],
+      getElementById: id => ({ 'tab-meanings': usagePane, 'tab-examples': examplesPane })[id],
+      createElement: tag => {
+        assert.equal(tag, 'template');
+        return { content: { children: [noun, classifier] } };
+      },
       addEventListener: (_, handler) => handler(),
     },
     window: { location: { hash: '' }, HoaNguAccount: { async request(path, method, data) {
-      requests.push({ path, ...data });
+      requests.push({ path, method, ...data });
       if (path === '/dictionary/translation') {
-        return { translations: [{ hanzi: '联络', pinyin: 'liánluò', meaning_vi: 'liên lạc' }], details_html: html };
+        return { translations: [{ hanzi: context.word, pinyin: context.pinyin, meaning_vi: context.definition }], details_html: html };
       }
-      if (path === '/dictionary/explanation') {
-        return { explanation: { meaning: 'Liên lạc', usage: 'Dùng khi giữ liên lạc với ai đó.' } };
-      }
-      return new Promise(resolve => { finishExamples = resolve; });
+      return new Promise(resolve => { finishExplanation = resolve; });
     } } },
   });
 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(details.hidden, false);
   assert.deepEqual(requests, [
-    { path: '/dictionary/translation', word: '联络', direction: 'zh-vi', include_details: true },
-    { path: '/dictionary/explanation', ...context, level: 0 },
-    { path: '/flashcards/examples', ...context, level: 0 },
+    { path: '/dictionary/translation', method: 'POST', word: context.word, direction: 'zh-vi', include_details: true },
+    { path: '/dictionary/explanation', method: 'POST', ...context, level: 3, include_details: true },
   ]);
-  assert.equal(meaningPane.style.display, 'block');
-  assert.equal(examplePane.style.display, 'none');
-  assert.equal(explanationContent.hidden, false);
-  assert.equal(usageText.textContent, 'Dùng khi giữ liên lạc với ai đó.');
-  await exampleTab.click();
-  assert.equal(requests.length, 3);
-  finishExamples({ examples: [{ sentence_cn: '请跟我联络。', pinyin: 'Qǐng gēn wǒ liánluò.', sentence_vi: 'Hãy liên lạc với tôi.' }] });
-  await new Promise(resolve => setImmediate(resolve));
-  await exampleTab.click();
-  assert.equal(requests.length, 3);
-  assert.equal(exampleList.rows.length, 1);
-  assert.equal(exampleFields['[data-sentence-cn]'].textContent, '请跟我联络。');
-  assert.equal(exampleFields['[data-sentence-pinyin]'].textContent, 'Qǐng gēn wǒ liánluò.');
-  assert.equal(exampleFields['[data-sentence-vi]'].textContent, 'Hãy liên lạc với tôi.');
-});
-
-test('the active meanings tab loads automatically, shows progress, and permits retry after a failure', async () => {
-  const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
-    .split('<script>')[1].split('</script>')[0];
-  const requests = [];
-  const status = {};
-  const meaning = {};
-  const usage = {};
-  const loading = { hidden: true };
-  const content = { hidden: true, querySelector: selector => selector === '[data-explanation-meaning]' ? meaning : usage };
-  const button = { style: {}, addEventListener: (_, handler) => { button.click = handler; } };
-  const panel = {
-    dataset: { aiExplanation: '/dictionary/explanation', word: '碗', pinyin: 'wǎn', definition: 'bát chén', level: '3' },
-    querySelector: selector => ({ '[role="status"]': status, button, '[data-explanation-content]': content, '[data-loading]': loading })[selector],
-  };
-  const pane = { style: {}, contains: element => element === panel };
-  let initialLoad;
-  let failInitialRequest;
-  const tab = {
-    dataset: { tab: 'tab-meanings' }, classList: { toggle() {}, contains: () => true },
-    addEventListener: (_, handler) => { tab.click = () => { initialLoad = handler(); }; },
-  };
-  const result = {
-    querySelector: selector => selector === '[data-ai-explanation]' ? panel : null,
-    querySelectorAll: selector => selector === '.tab-btn' ? [tab] : [pane],
-  };
-  vm.runInNewContext(source, {
-    document: {
-      querySelectorAll: selector => selector === '[data-dictionary-result]' ? [result] : [],
-      getElementById: id => id === 'tab-meanings' ? pane : null,
-      addEventListener: (_, handler) => handler(),
-    },
-    window: { location: { hash: '' }, HoaNguAccount: { async request(path, method, data) {
-      requests.push({ path, method, ...data });
-      if (requests.length === 1) return new Promise((_, reject) => { failInitialRequest = reject; });
-      return { explanation: { meaning: 'Cái bát hoặc chén.', usage: '一碗饭 nghĩa là một bát cơm.' } };
-    } } },
-  });
-
-  assert.deepEqual(requests, [{ path: '/dictionary/explanation', method: 'POST', word: '碗', pinyin: 'wǎn', definition: 'bát chén', level: 3 }]);
-  assert.equal(status.textContent, 'Đang tải giải thích…');
-  assert.equal(loading.hidden, false);
-  assert.equal(content.hidden, true);
-  assert.equal(button.style.display, 'none');
-
-  failInitialRequest(new Error('Offline'));
-  await initialLoad;
-  assert.equal(loading.hidden, true);
-  assert.equal(button.style.display, '');
-
-  await button.click();
-  tab.click();
+  assert.equal(usagePane.style.display, 'block');
+  assert.equal(examplesPane.style.display, 'none');
+  assert.equal(usage.loading.hidden, false);
+  await examplesTab.click();
+  assert.equal(examplesPane.style.display, 'block');
   assert.equal(requests.length, 2);
-  assert.equal(loading.hidden, true);
-  assert.equal(button.style.display, 'none');
-  assert.equal(content.hidden, false);
-  assert.equal(meaning.textContent, 'Cái bát hoặc chén.');
-  assert.equal(usage.textContent, '一碗饭 nghĩa là một bát cơm.');
-  assert.equal(status.textContent, '');
+  finishExplanation({ usage_html: usageHtml, examples_html: examplesHtml, parts_of_speech_html: '<span>Danh từ</span><span>Lượng từ</span>' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(usage.content.hidden, false);
+  assert.equal(examples.content.hidden, false);
+  assert.equal(usage.retry.hidden, true);
+  assert.equal(examples.retry.hidden, true);
+  assert.equal(usage.content.innerHTML, usageHtml);
+  assert.equal(examples.content.innerHTML, examplesHtml);
+  assert.equal(partsOfSpeech.hidden, false);
+  assert.deepEqual(partsOfSpeech.children, [noun, classifier]);
+  await examplesTab.click();
+  assert.equal(requests.length, 2);
 });
 
-test('the dictionary examples tab loads on demand and automatically retries a temporary error', async () => {
-  const source = fs.readFileSync('resources/views/pages/dictionary/index.blade.php', 'utf8')
-    .split('<script>')[1].split('</script>')[0];
-  const requests = [];
-  const examples = [
-    { sentence_cn: '我想要一碗面。', pinyin: 'Wǒ xiǎng yào yì wǎn miàn.', sentence_vi: 'Tôi muốn một bát mì.' },
-    { sentence_cn: '请给我一个碗。', pinyin: 'Qǐng gěi wǒ yí ge wǎn.', sentence_vi: 'Vui lòng cho tôi một cái bát.' },
-  ];
-  const status = {};
-  const loading = { hidden: true };
-  const retry = { style: {}, addEventListener: (_, handler) => { retry.click = handler; } };
-  const list = { replaceChildren: (...rows) => { list.rows = rows; } };
-  const template = { content: { cloneNode() {
-    const nodes = new Map();
-    return { querySelector(selector) {
-      if (!nodes.has(selector)) nodes.set(selector, { dataset: {}, setAttribute() {} });
-      return nodes.get(selector);
-    } };
-  } } };
-  const panel = {
-    dataset: { aiExamples: '/flashcards/examples', word: '碗', pinyin: 'wǎn', definition: 'cái bát', level: '3' },
-    querySelector: selector => ({ '[role="status"]': status, button: retry, '[data-example-list]': list, '[data-loading]': loading, template })[selector],
-  };
-  const pane = { style: {}, contains: element => element === panel };
-  const tab = { dataset: { tab: 'tab-examples' }, classList: { toggle() {}, contains: () => false }, addEventListener: (_, handler) => { tab.click = handler; } };
-  const result = { querySelector: selector => selector === '[data-ai-examples]' ? panel : null, querySelectorAll: selector => selector === '.tab-btn' ? [tab] : [pane] };
+test('the examples tab supports automatic retry and a manual retry updates both tabs', async () => {
+  const { result, usagePane, examplesPane, usage, examples } = makeDictionaryResult();
   let runRetry;
-  vm.runInNewContext(source, {
+  const requests = [];
+  vm.runInNewContext(dictionaryScript, {
     setTimeout: (callback, delay) => {
       assert.equal(delay, 350);
       runRetry = callback;
     },
     document: {
       querySelectorAll: selector => selector === '[data-dictionary-result]' ? [result] : [],
-      getElementById: id => id === 'tab-examples' ? pane : null,
+      getElementById: id => ({ 'tab-meanings': usagePane, 'tab-examples': examplesPane })[id],
       addEventListener: (_, handler) => handler(),
     },
-    window: { location: { hash: '' }, HoaNguAccount: { async request(path, method, data) {
+    window: { location: { hash: '#tab-examples' }, HoaNguAccount: { async request(path, method, data) {
       requests.push({ path, method, ...data });
-      if (requests.length === 1) throw Object.assign(new Error('Offline'), { retryable: true });
-      return { examples };
+      if (requests.length < 3) throw Object.assign(new Error('Offline'), { retryable: true });
+      return { usage_html: usageHtml, examples_html: examplesHtml };
     } } },
   });
 
-  assert.equal(requests.length, 0);
-  const load = tab.click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pane.style.display, 'block');
-  assert.equal(retry.style.display, 'none');
-  assert.equal(loading.hidden, false);
-  assert.equal(status.textContent, 'Đang tự động thử lại…');
-  await tab.click();
-  assert.equal(requests.length, 1);
+  assert.equal(examplesPane.style.display, 'block');
+  assert.equal(examples.status.textContent, 'Đang tự động thử lại…');
+  assert.equal(usage.loading.hidden, false);
+  assert.equal(examples.retry.hidden, true);
+
   runRetry();
-  await load;
-  await tab.click();
-  assert.equal(requests.length, 2);
-  assert.deepEqual(requests[1], { path: '/flashcards/examples', method: 'POST', word: '碗', pinyin: 'wǎn', definition: 'cái bát', level: 3 });
-  assert.equal(retry.style.display, 'none');
-  assert.equal(loading.hidden, true);
-  assert.equal(status.textContent, '');
-  assert.equal(list.rows.length, 2);
-  list.rows.forEach((row, index) => {
-    assert.equal(row.querySelector('[data-sentence-cn]').textContent, examples[index].sentence_cn);
-    assert.equal(row.querySelector('[data-sentence-pinyin]').textContent, examples[index].pinyin);
-    assert.equal(row.querySelector('[data-sentence-vi]').textContent, examples[index].sentence_vi);
-    assert.equal(row.querySelector('.btn-audio').dataset.word, examples[index].sentence_cn);
-  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(usage.loading.hidden, true);
+  assert.equal(examples.retry.hidden, false);
+  assert.equal(examples.content.hidden, true);
+  await examples.retry.click();
+  assert.equal(requests.length, 3);
+  assert.equal(usage.content.innerHTML, usageHtml);
+  assert.equal(examples.content.innerHTML, examplesHtml);
+  assert.equal(usage.retry.hidden, true);
+  assert.equal(examples.retry.hidden, true);
+  assert.equal(examples.status.textContent, '');
 });
