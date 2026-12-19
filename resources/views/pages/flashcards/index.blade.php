@@ -313,6 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const renderCurrentCard = () => {
+    window.dictionaryService?.stopAudio();
     cardRevision++;
     btnExamples.disabled = false;
     examplesStatus.textContent = '';
@@ -441,6 +442,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnExit.addEventListener('click', async () => {
     if (await window.HoaNguDialog.confirm('Bạn có chắc muốn thoát buổi học?')) {
+      window.dictionaryService?.stopAudio();
       cardRevision++;
       studyScreen.style.display = 'none';
       setupScreen.style.display = 'block';

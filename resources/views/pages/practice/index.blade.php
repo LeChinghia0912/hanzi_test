@@ -211,6 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const renderQuestion = () => {
+    window.dictionaryService?.stopAudio();
     if (currentIdx >= questions.length) {
       // Show result
       quizWrapper.style.display = 'none';

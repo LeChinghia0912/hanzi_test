@@ -60,8 +60,11 @@ window.HoaNguUI = {
   },
 
   initAudioButtons() {
+    // Load the available voices before the first click where the browser permits it.
+    window.speechSynthesis?.getVoices();
+    window.addEventListener('pagehide', () => window.dictionaryService.stopAudio());
     document.addEventListener('click', (e) => {
-      const btn = e.target.closest('.btn-audio');
+      const btn = e.target.closest('.btn-audio[data-word]');
       if (!btn) return;
       const word = btn.getAttribute('data-word');
       const lang = btn.getAttribute('data-lang') || 'zh';

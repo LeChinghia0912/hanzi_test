@@ -1,14 +1,13 @@
 /**
  *  Dictionary API Client Service
- * Encapsulates /api/v1/lookup, /api/v1/suggest, /api/v1/tts
- * Includes debounce, in-memory cache, and audio player helpers
+ * Handles dictionary requests, search history, and browser pronunciation.
  */
 
 class DictionaryService {
   constructor() {
     this.apiBase = '/api/v1';
     this.cache = new Map();
-    this.currentAudio = null;
+    this.currentSpeech = null;
     this.historyKey = 'hoangu_search_history';
   }
 
@@ -90,40 +89,97 @@ class DictionaryService {
     }
   }
 
-  /**
-   * Phát âm audio TTS
-   * @param {string} word 
-   * @param {string} lang 
-   * @param {HTMLElement} btnElement Optional button element to trigger animations
-   */
-  playAudio(word, lang = 'zh', btnElement = null) {
-    if (!word) return;
-    if (this.currentAudio) {
-      this.currentAudio.pause();
-      this.currentAudio = null;
-      document.querySelectorAll('.btn-audio.playing').forEach(el => el.classList.remove('playing'));
+  playAudio(text, lang = 'zh', button = null) {
+    const spokenText = text?.trim();
+    if (!spokenText) return;
+
+    const synthesis = window.speechSynthesis;
+    const notify = message => window.HoaNguUI.showToast(message, 'error');
+    if (!synthesis || !window.SpeechSynthesisUtterance) {
+      notify('Trình duyệt này chưa hỗ trợ phát âm.');
+      return;
     }
 
-    const url = `${this.apiBase}/tts?word=${encodeURIComponent(word)}&lang=${encodeURIComponent(lang)}`;
-    const audio = new Audio(url);
-    this.currentAudio = audio;
+    this.stopAudio();
+    const language = lang.toLowerCase() === 'zh' ? 'zh-CN' : lang;
+    const voices = synthesis.getVoices();
+    const voice = this.pronunciationVoice(voices, language);
+    const missingVoice = language.toLowerCase() === 'zh-cn'
+      ? 'Thiết bị chưa có giọng đọc tiếng Trung phổ thông. Hãy thêm giọng tiếng Trung trong cài đặt hoặc thử trình duyệt khác.'
+      : 'Thiết bị chưa có giọng đọc cho ngôn ngữ này.';
+    if (voices.length && !voice) {
+      notify(missingVoice);
+      return;
+    }
 
-    if (btnElement) btnElement.classList.add('playing');
-
-    audio.play().catch(err => {
-      console.warn('Không thể phát âm thanh:', err);
-      if (btnElement) btnElement.classList.remove('playing');
-    });
-
-    audio.onended = () => {
-      if (btnElement) btnElement.classList.remove('playing');
-      this.currentAudio = null;
+    // Some browsers expose an empty voice list at first. The language lets
+    // the browser pick its default voice directly from the learner's click.
+    const utterance = new window.SpeechSynthesisUtterance(spokenText);
+    utterance.lang = voice?.lang || language;
+    utterance.voice = voice || null;
+    utterance.rate = 0.9;
+    const playback = {
+      utterance,
+      finish: () => {
+        clearTimeout(startTimer);
+        button?.classList.remove('playing');
+        this.currentSpeech = null;
+      },
     };
-
-    audio.onerror = () => {
-      if (btnElement) btnElement.classList.remove('playing');
-      this.currentAudio = null;
+    const fail = reason => {
+      if (this.currentSpeech !== playback) return;
+      playback.finish();
+      if (reason === 'canceled' || reason === 'interrupted') return;
+      if (['language-unavailable', 'voice-unavailable', 'synthesis-unavailable'].includes(reason)) {
+        notify(missingVoice);
+      } else if (reason === 'not-allowed') {
+        notify('Trình duyệt chặn phát âm. Hãy cho phép phát âm thanh và bấm lại nút loa.');
+      } else {
+        notify('Chưa phát được âm thanh. Vui lòng thử lại.');
+      }
     };
+    const startTimer = setTimeout(() => {
+      if (this.currentSpeech !== playback) return;
+      fail();
+      synthesis.cancel();
+    }, 8000);
+
+    this.currentSpeech = playback;
+    utterance.onstart = () => {
+      if (this.currentSpeech !== playback) return;
+      clearTimeout(startTimer);
+      button?.classList.add('playing');
+    };
+    utterance.onend = () => {
+      if (this.currentSpeech === playback) playback.finish();
+    };
+    utterance.onerror = event => fail(event.error);
+
+    try {
+      synthesis.speak(utterance);
+    } catch {
+      fail();
+    }
+  }
+
+  pronunciationVoice(voices, language) {
+    const locale = language.toLowerCase();
+    const voiceLocale = voice => voice.lang.toLowerCase().replace(/_/g, '-');
+    const preferLocal = candidates => candidates.find(voice => voice.localService) || candidates[0];
+    const exact = preferLocal(voices.filter(voice => voiceLocale(voice) === locale));
+    if (exact) return exact;
+
+    if (locale === 'zh-cn') {
+      const mandarin = /^(?:cmn(?:-|$)|zh(?:$|-(?:cn|sg|tw|hans|hant-tw)(?:-|$)))/;
+      return preferLocal(voices.filter(voice => mandarin.test(voiceLocale(voice))));
+    }
+    return preferLocal(voices.filter(voice => voiceLocale(voice).split('-')[0] === locale.split('-')[0]));
+  }
+
+  stopAudio() {
+    if (!this.currentSpeech) return;
+    this.currentSpeech.finish();
+    window.speechSynthesis.cancel();
   }
 
   /**

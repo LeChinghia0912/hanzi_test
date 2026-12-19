@@ -9,5 +9,5 @@
     <p class="text-secondary" data-sentence-pinyin>{{ $pinyin }}</p>
     <p data-sentence-vi>{{ $translation }}</p>
   </div>
-  <x-audio-button :word="$sentence" lang="zh" />
+  <x-audio-button :word="$sentence" lang="zh" title="Nghe câu ví dụ" />
 </div>
